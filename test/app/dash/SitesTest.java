@@ -11,6 +11,9 @@ public final class SitesTest {
         eq(Sites.normalize("http://user@site.io:8443/a"), "site.io");
         eq(Sites.normalize("пример.рф"), "xn--e1afmkfd.xn--p1ai");
         eq(Sites.label("xn--e1afmkfd.xn--p1ai"), "пример.рф");
+        eq(Sites.normalize("https://192.0.2.1/0"), "192.0.2.1");
+        eq(Sites.normalize("https://192.0.2.1/24"), "192.0.2.1");
+        eq(Sites.normalize("192.0.2.1/24"), "192.0.2.1/24");
         eq(Sites.normalize("8.8.8.8"), "8.8.8.8");
         eq(Sites.normalize("10.0.0.0/8"), "10.0.0.0/8");
         eq(Sites.normalize("https://1.2.3.4/path"), "1.2.3.4");

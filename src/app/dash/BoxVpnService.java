@@ -832,7 +832,7 @@ public class BoxVpnService extends VpnService {
         }
         if (!running || c != clash) return;
         final String name = nameOf(tag);
-        AppState.log("Сервер " + name + " отвечает, но не пропускает загрузку (" + (loadFails + 1) + ")");
+        AppState.log("Сервер " + name + " отвечает, но обе проверки загрузки не прошли (" + (loadFails + 1) + ")");
         if (++loadFails < 2) return;
         loadFails = 0;
         frozen.put(tag, System.currentTimeMillis() + FROZEN_MS);
@@ -875,7 +875,7 @@ public class BoxVpnService extends VpnService {
         } catch (Exception ignored) {
         }
         refreshStatus();
-        AppState.banner("Сервер " + name + " перестал пропускать трафик — переключено на " + nameOf(best), 2);
+        AppState.banner("Сервер " + name + " не прошёл проверку загрузки на двух адресах — переключено на " + nameOf(best), 2);
     }
 
     private String nameOf(String tag) {

@@ -20,6 +20,8 @@ var SpeedURL = "https://speed.cloudflare.com/__down?bytes=2000000"
 // real download (censors freeze such connections after the first 16–20 KB), so a small file has to arrive in full.
 var LoadURL = "https://speed.cloudflare.com/__down?bytes=131072"
 
+var fallbackLoadURL = "https://code.jquery.com/jquery-3.7.1.js"
+
 // testBytes counts what the speed and load checks downloaded, so the traffic shown to the user leaves it out.
 var testBytes atomic.Int64
 
@@ -112,6 +114,10 @@ func finalists(quick map[string]float64, cur string) []string {
 // LoadOK: the load check file comes through one server in full.
 func LoadOK(port int, tag, secret string) bool {
 	all, _, _ := download(LoadURL, loadWindow, port, tag, secret)
+	if all >= loadMin {
+		return true
+	}
+	all, _, _ = download(fallbackLoadURL, loadWindow, port, tag, secret)
 	return all >= loadMin
 }
 

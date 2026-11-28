@@ -16,7 +16,7 @@ final class SubReminder {
 
     private SubReminder() {}
 
-    static void check(Context c, Prefs prefs) {
+    static synchronized void check(Context c, Prefs prefs) {
         long now = System.currentTimeMillis();
         List<String> urls = prefs.subUrls();
         for (int i = 0; i < urls.size(); i++) {
@@ -28,23 +28,32 @@ final class SubReminder {
             if (d == 0) continue;
             String key = si.expire + ":" + d; // a renewed subscription gets a new end date, so it reminds again
             if (key.equals(prefs.subReminded(url))) continue;
-            prefs.subReminded(url, key);
-            notify(c, FIRST_ID + i, Subs.label(prefs, url) + " — осталось " + SubInfo.days(d), si.text(now));
+            String title = Subs.label(prefs, url) + " — осталось " + SubInfo.days(d);
+            if (notify(c, FIRST_ID + i, title, si.text(now))) {
+                prefs.subReminded(url, key);
+            }
         }
     }
 
-    private static void notify(Context c, int id, String title, String text) {
+    private static boolean notify(Context c, int id, String title, String text) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (!nm.areNotificationsEnabled()) return false;
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Предупреждения", NotificationManager.IMPORTANCE_HIGH));
         }
+        if (nm.getNotificationChannel(CHANNEL).getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
         Intent open = new Intent(c, SettingsActivity.class);
-        nm.notify(id, new Notification.Builder(c, CHANNEL)
+        try {
+            nm.notify(id, new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE))
                 .setAutoCancel(true)
                 .build());
+            return true;
+        } catch (SecurityException denied) {
+            return false;
+        }
     }
 }

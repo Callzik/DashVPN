@@ -18,7 +18,7 @@ public final class Sites {
         if (in == null) return null;
         String s = in.trim().toLowerCase(java.util.Locale.ROOT);
         int i = s.indexOf("://");
-        if (i >= 0) s = s.substring(i + 3);
+        if (i >= 0) s = cut(s.substring(i + 3), "/?#");
         if (!IP4.matcher(cut(s, "?#")).matches()) s = cut(s, "/?#"); // keep a /mask of an IP, drop a page path
         else s = cut(s, "?#");
         i = s.lastIndexOf('@');
@@ -46,6 +46,16 @@ public final class Sites {
         for (String l : labels) if (!LABEL.matcher(l).matches()) return null;
         if (labels[labels.length - 1].matches("\\d+")) return null;
         return s;
+    }
+
+    static String describe(String rule) {
+        String kind = "Домен и поддомены";
+        if (isIp(rule)) {
+            int slash = rule.indexOf('/');
+            int bits = slash < 0 ? 32 : Integer.parseInt(rule.substring(slash + 1));
+            kind = bits == 0 ? "Весь IPv4" : bits == 32 ? "Один IP-адрес" : "Подсеть";
+        }
+        return kind + " · " + label(rule);
     }
 
     private static String cut(String s, String chars) {

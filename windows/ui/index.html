@@ -291,7 +291,8 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 <section class="view" id="v-sites">
   <div class="top"><button class="back" onclick="leaveSites()">←</button><h1>Сайты без VPN</h1></div>
   <div class="card" style="margin-top:12px">
-    <input class="field" id="siteinput" placeholder="youtube.com или ссылка" onkeydown="if(event.key==='Enter')addSites($('siteinput').value)">
+    <input class="field" onpaste="pasteSiteList(event)" id="siteinput" oninput="previewSites()" placeholder="youtube.com или ссылка" onkeydown="if(event.key==='Enter')addSites($('siteinput').value)">
+    <div id="sitepreview" aria-live="polite" style="white-space:pre-line"></div>
     <div class="row" style="margin-top:10px"><button class="secondary grow" onclick="pasteSites()">Вставить</button><button class="secondary grow" style="color:var(--accent)" onclick="addSites($('siteinput').value)">Добавить</button></div>
   </div>
   <div class="scroll"><div class="card" id="sitelist" style="margin-top:12px"></div></div>
@@ -328,7 +329,9 @@ const $ = id => document.getElementById(id);
 async function api(path, body) {
   const r = await fetch(path, {method: body ? 'POST' : 'GET', headers: {'X-Token': T, 'Content-Type': 'application/json'},
     body: body ? JSON.stringify(body) : undefined});
-  return r.json();
+  const data=await r.json();
+  if(!r.ok){toast(data.error||'Не удалось сохранить настройки');throw new Error(data.error||r.statusText)}
+  return data;
 }
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2200)}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -539,8 +542,8 @@ function newsItem(t){const i=t.indexOf(': ');const body=i>0&&i<60?`<b>${esc(t.sl
 async function newsSeen(){$('news').classList.remove('show');setTimeout(()=>$('news').classList.remove('on'),250);await api('/api/news/seen')}
 let confirmed=null;
 function confirmBox(q){return window.confirm(q)}
-async function setOpt(key,el){const v=!el.classList.contains('on');el.classList.toggle('on',v);await api('/api/settings',{[key]:v});if(S.state!=='off')toast('Переподключение для применения')}
-async function setAuto(el){const v=!el.classList.contains('on');el.classList.toggle('on',v);await api('/api/settings',{autoStart:v})}
+async function setOpt(key,el){const v=!el.classList.contains('on');await api('/api/settings',{[key]:v});el.classList.toggle('on',v);if(S.state!=='off')toast('Переподключение для применения')}
+async function setAuto(el){const v=!el.classList.contains('on');await api('/api/settings',{autoStart:v});el.classList.toggle('on',v)}
 async function setAutorun(el){if(el.dataset.busy)return;el.dataset.busy=1;const v=!el.classList.contains('on');el.classList.toggle('on',v);
   const r=await api('/api/autorun',{on:v});delete el.dataset.busy;el.classList.toggle('on',!!r.on);
   toast(r.ok?(r.on?'Dash будет запускаться вместе с Windows':'Автозапуск выключен'):r.error)}
@@ -657,10 +660,10 @@ function renderApps(){
 }
 function toggleApp(n){const i=APPS.bypass.findIndex(x=>x.toLowerCase()===n.toLowerCase());if(i>=0)APPS.bypass.splice(i,1);else APPS.bypass.push(n);appsChanged=true;renderApps()}
 function addManual(){let n=$('appsearch').value.trim();if(!n)return;if(!/\.exe$/i.test(n))n+='.exe';if(!APPS.bypass.some(x=>x.toLowerCase()===n.toLowerCase()))APPS.bypass.push(n);appsChanged=true;$('appsearch').value='';renderApps()}
-async function leaveApps(){show('settings');if(appsChanged){await api('/api/apps/set',{list:APPS.bypass});if(S.state!=='off')toast('Переподключение для применения');loadSettings()}appsChanged=false}
+async function leaveApps(){if(appsChanged){await api('/api/apps/set',{list:APPS.bypass});if(S.state!=='off')toast('Переподключение для применения');}appsChanged=false;show('settings')}
 /* sites without VPN */
 let SITES=[],sitesChanged=false;
-async function loadSites(){sitesChanged=false;$('siteinput').value='';SITES=(await api('/api/sites')).sites||[];renderSites()}
+async function loadSites(){sitesChanged=false;$('siteinput').value='';$('sitepreview').textContent='';SITES=(await api('/api/sites')).sites||[];renderSites()}
 function renderSites(){
   $('sitelist').innerHTML=SITES.length?SITES.map((s,i)=>`${i?'<div class="sep"></div>':''}<div class="row"><div class="grow b ell">${esc(s.label)}</div><button class="x" title="Убрать" data-i="${i}">✕</button></div>`).join('')
     :'<div class="m" style="text-align:center;padding:10px 0">Пока пусто</div>';
@@ -670,11 +673,27 @@ async function addSites(text){if(!text.trim())return;
   const found=(await api('/api/sites/parse',{text})).sites||[];
   if(!found.length){toast('Это не похоже на адрес сайта');return}
   const have=new Set(SITES.map(s=>s.site)),fresh=found.filter(s=>!have.has(s.site));
-  $('siteinput').value='';
+  $('siteinput').value='';$('sitepreview').textContent='';
   if(!fresh.length){toast('Уже в списке');return}
   SITES=[...fresh,...SITES];sitesChanged=true;renderSites()}
-async function pasteSites(){try{const t=await navigator.clipboard.readText();if(t&&t.trim())addSites(t);else toast('Буфер обмена пуст')}catch(e){$('siteinput').focus();toast('Нажмите Ctrl+V')}}
-async function leaveSites(){show('settings');if(sitesChanged){await api('/api/sites/set',{list:SITES.map(s=>s.site)});if(S.state!=='off')toast('Переподключение для применения');loadSettings()}sitesChanged=false}
+function pasteSiteList(event){
+  const text=event.clipboardData.getData('text');
+  if(!/[\r\n]/.test(text))return;
+  event.preventDefault();
+  const input=event.target;
+  input.setRangeText(text.replace(/\s+/g,' '),input.selectionStart,input.selectionEnd,'end');
+  previewSites();
+}
+async function previewSites(){
+  const text=$('siteinput').value, preview=$('sitepreview');
+  preview.textContent='';
+  if(!text.trim())return;
+  const rules=(await api('/api/sites/parse',{text})).sites||[];
+  if($('siteinput').value!==text)return;
+  preview.textContent=rules.map(s=>s.scope+' · '+s.label).join('\n')||'Адрес не распознан';
+}
+async function pasteSites(){try{const t=await navigator.clipboard.readText();if(t&&t.trim()){$('siteinput').value=t.replace(/\s+/g,' ');await previewSites()}else toast('Буфер обмена пуст')}catch(e){$('siteinput').focus();toast('Нажмите Ctrl+V')}}
+async function leaveSites(){if(sitesChanged){await api('/api/sites/set',{list:SITES.map(s=>s.site)});if(S.state!=='off')toast('Переподключение для применения');}sitesChanged=false;show('settings')}
 let UPD={};
 function updAction(){if(UPD.progress>=0)return;if(UPD.version)api('/api/update/install').then(poll);else checkUpd()}
 async function checkUpd(){toast('Проверка…');const r=await api('/api/update/check');toast(r.version?'Доступна версия '+r.version:'Установлена последняя версия');poll()}

@@ -6,6 +6,15 @@ import (
 	"testing"
 )
 
+func TestURLWithNumericPath(t *testing.T) {
+	for _, mask := range []string{"0", "24"} {
+		ip := "192.0.2.1"
+		if NormalizeSite("https://"+ip+"/"+mask) != ip || NormalizeSite(ip+"/"+mask) != ip+"/"+mask {
+			t.Fatal("incorrect address scope", mask)
+		}
+	}
+}
+
 func TestNormalizeSite(t *testing.T) {
 	cases := map[string]string{
 		"https://www.YouTube.com/watch?v=1": "youtube.com",

@@ -1,3 +1,7 @@
 # signed byte-for-byte: no line-ending conversion
 version.json -text
 version.json.sig -text
+
+# Git Bash runs these on the native Windows test runner.
+*.sh text eol=lf
+versions.env text eol=lf

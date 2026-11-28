@@ -81,7 +81,7 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 	}
 	c.mu.Unlock()
 	name := c.nameOf(tag)
-	c.log.Add(fmt.Sprintf("Сервер %s отвечает, но не пропускает загрузку (%d)", name, fails))
+	c.log.Add(fmt.Sprintf("Сервер %s отвечает, но обе проверки загрузки не прошли (%d)", name, fails))
 	if fails < 2 {
 		return
 	}
@@ -120,5 +120,5 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 	c.mu.Unlock()
 	cl.CloseAll() // connections stuck on the stalled server: reopen through the new one
 	c.refreshStatus()
-	c.showBanner(fmt.Sprintf("Сервер %s перестал пропускать трафик — переключено на %s", name, c.nameOf(best)), 2)
+	c.showBanner(fmt.Sprintf("Сервер %s не прошёл проверку загрузки на двух адресах — переключено на %s", name, c.nameOf(best)), 2)
 }
