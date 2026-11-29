@@ -18,7 +18,7 @@ var (
 func NormalizeSite(in string) string {
 	s := strings.ToLower(strings.TrimSpace(in))
 	if i := strings.Index(s, "://"); i >= 0 {
-		s = s[i+3:]
+		s = cutAny(s[i+3:], "/?#")
 	}
 	s = cutAny(s, "?#")
 	if !siteIP4.MatchString(s) {
@@ -73,6 +73,25 @@ func NormalizeSite(in string) string {
 		return ""
 	}
 	return s
+}
+
+func siteScope(s string) string {
+	m := siteIP4.FindStringSubmatch(s)
+	if m == nil {
+		return "Домен и поддомены"
+	}
+	if m[5] == "" {
+		return "Один IP-адрес"
+	}
+	bits, _ := strconv.Atoi(m[5][1:])
+	switch bits {
+	case 0:
+		return "Весь IPv4"
+	case 32:
+		return "Один IP-адрес"
+	default:
+		return "Подсеть"
+	}
 }
 
 func cutAny(s, chars string) string {

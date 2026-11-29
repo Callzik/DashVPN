@@ -9,7 +9,8 @@ import java.util.Set;
 
 /** Choice rules of the speed check. */
 public final class SpeedTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        checkFallbackProbe();
         Map<String, Integer> d = new HashMap<>();
         d.put("srv1", 300);
         d.put("srv2", 90);
@@ -47,6 +48,32 @@ public final class SpeedTest {
         check(Speed.faster(speeds("a", 50, "b", 10), "a") == null, "current is the fastest");
         check(Speed.faster(speeds("a", 0, "b", 0), "a") == null, "nothing downloaded");
         System.out.println("SpeedTest: ok");
+    }
+
+    private static void checkFallbackProbe() throws Exception {
+        com.sun.net.httpserver.HttpServer proxy = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        proxy.createContext("/", exchange -> {
+            int size = exchange.getRequestURI().getPath().equals("/ok") ? 131072 : 1024;
+            exchange.sendResponseHeaders(200, size);
+            try (java.io.OutputStream out = exchange.getResponseBody()) {
+                out.write(new byte[size]);
+            }
+        });
+        String primary = Speed.loadUrl, secondary = Speed.fallbackLoadUrl;
+        proxy.start();
+        try {
+            int port = proxy.getAddress().getPort();
+            Speed.loadUrl = "http://primary.test/short";
+            Speed.fallbackLoadUrl = "http://secondary.test/ok";
+            check(Speed.loads(port, "server", "test"), "secondary endpoint rescues healthy server");
+            Speed.fallbackLoadUrl = "http://secondary.test/short";
+            check(!Speed.loads(port, "server", "test"), "both short responses fail");
+        } finally {
+            Speed.loadUrl = primary;
+            Speed.fallbackLoadUrl = secondary;
+            proxy.stop(0);
+        }
     }
 
     private static Map<String, Double> speeds(Object... kv) {

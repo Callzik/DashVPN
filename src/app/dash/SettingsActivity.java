@@ -513,6 +513,19 @@ public class SettingsActivity extends Activity {
             }
         });
         add.addView(siteInput);
+        TextView preview = Ui.text(c, "", 13, Ui.MUTED, false);
+        preview.setVisibility(View.GONE);
+        add.addView(preview);
+        siteInput.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void afterTextChanged(android.text.Editable s) {}
+            public void onTextChanged(CharSequence input, int start, int before, int count) {
+                List<String> lines = new java.util.ArrayList<>();
+                for (String rule : Sites.parse(input.toString())) lines.add(Sites.describe(rule));
+                preview.setText(lines.isEmpty() ? "Адрес не распознан" : android.text.TextUtils.join("\n", lines));
+                preview.setVisibility(input.length() == 0 ? View.GONE : View.VISIBLE);
+            }
+        });
         LinearLayout btns = Ui.row(c);
         TextView paste = Ui.button(c, "Вставить", false);
         paste.setOnClickListener(new View.OnClickListener() {
@@ -520,7 +533,7 @@ public class SettingsActivity extends Activity {
                 ClipboardManager cb = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 ClipData d = cb.getPrimaryClip();
                 CharSequence t = d != null && d.getItemCount() > 0 ? d.getItemAt(0).coerceToText(SettingsActivity.this) : null;
-                if (t != null) addSites(t.toString());
+                if (t != null) siteInput.setText(t.toString().replaceAll("\\s+", " "));
                 else Toast.makeText(SettingsActivity.this, "Буфер обмена пуст", Toast.LENGTH_SHORT).show();
             }
         });

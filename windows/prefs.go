@@ -20,23 +20,23 @@ type Prefs struct {
 }
 
 type PrefsData struct {
-	Subs        []string          `json:"subs"`
-	AllowHTTPSubs bool           `json:"allow_http_subs"`
-	Names       map[string]string `json:"names"`
-	Infos       map[string]string `json:"sub_info"`     // subscription-userinfo header per subscription
-	Reminded    map[string]string `json:"sub_reminded"` // "expire:days" of the last end-of-subscription reminder
-	Pinned      string            `json:"pinned"`
-	Off         []string          `json:"off"`
-	Roles       map[string]string `json:"roles"` // server name -> regular | lte | both, set by the user
-	RuDirect    bool              `json:"ru_direct"`
-	BlockedVPN  bool              `json:"blocked_vpn"`
-	SubUpdated  int64             `json:"sub_updated"`
-	HWID        string            `json:"hwid"`
-	TunAddr     int               `json:"tun_addr"`
-	AutoStart   bool              `json:"connect_on_start"`
-	BypassApps  []string          `json:"bypass_apps"`
-	DirectSites []string          `json:"direct_sites"` // sites that go around the VPN
-	SeenVer     string            `json:"seen_version"` // last version whose what's new was shown
+	Subs          []string          `json:"subs"`
+	AllowHTTPSubs bool              `json:"allow_http_subs"`
+	Names         map[string]string `json:"names"`
+	Infos         map[string]string `json:"sub_info"`     // subscription-userinfo header per subscription
+	Reminded      map[string]string `json:"sub_reminded"` // "expire:days" of the last end-of-subscription reminder
+	Pinned        string            `json:"pinned"`
+	Off           []string          `json:"off"`
+	Roles         map[string]string `json:"roles"` // server name -> regular | lte | both, set by the user
+	RuDirect      bool              `json:"ru_direct"`
+	BlockedVPN    bool              `json:"blocked_vpn"`
+	SubUpdated    int64             `json:"sub_updated"`
+	HWID          string            `json:"hwid"`
+	TunAddr       int               `json:"tun_addr"`
+	AutoStart     bool              `json:"connect_on_start"`
+	BypassApps    []string          `json:"bypass_apps"`
+	DirectSites   []string          `json:"direct_sites"` // sites that go around the VPN
+	SeenVer       string            `json:"seen_version"` // last version whose what's new was shown
 }
 
 func LoadPrefs(dir string) *Prefs {
@@ -51,45 +51,55 @@ func LoadPrefs(dir string) *Prefs {
 	return p
 }
 
-func (p *Prefs) save() {
-	b, _ := json.MarshalIndent(p.D, "", "  ")
-	tmp := p.path + ".tmp"
-	if os.WriteFile(tmp, b, 0600) == nil {
-		_ = os.Rename(tmp, p.path)
-	}
-}
-
-func (p *Prefs) Update(f func(d *PrefsData)) {
+func (p *Prefs) Update(f func(d *PrefsData)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	f(&p.D)
-	p.save()
+	next := p.D.clone()
+	f(&next)
+	b, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := p.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, p.path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	p.D = next
+	return nil
 }
 
 func (p *Prefs) Get() PrefsData {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	d := p.D
-	d.Subs = append([]string{}, p.D.Subs...)
-	d.Off = append([]string{}, p.D.Off...)
-	d.BypassApps = append([]string{}, p.D.BypassApps...)
+	return p.D.clone()
+}
+
+func (d PrefsData) clone() PrefsData {
+	d.DirectSites = append([]string{}, d.DirectSites...)
+	d.Subs = append([]string{}, d.Subs...)
+	d.Off = append([]string{}, d.Off...)
+	d.BypassApps = append([]string{}, d.BypassApps...)
 	names := map[string]string{}
-	for k, v := range p.D.Names {
+	for k, v := range d.Names {
 		names[k] = v
 	}
 	d.Names = names
 	infos := map[string]string{}
-	for k, v := range p.D.Infos {
+	for k, v := range d.Infos {
 		infos[k] = v
 	}
 	d.Infos = infos
 	reminded := map[string]string{}
-	for k, v := range p.D.Reminded {
+	for k, v := range d.Reminded {
 		reminded[k] = v
 	}
 	d.Reminded = reminded
 	roles := map[string]string{}
-	for k, v := range p.D.Roles {
+	for k, v := range d.Roles {
 		roles[k] = v
 	}
 	d.Roles = roles
@@ -109,24 +119,27 @@ func (p *Prefs) Arrange(list []*Server) []*Server {
 	return ApplyOff(ApplyRoles(list, p.Get().Roles), p.OffSet())
 }
 
-func (p *Prefs) AddSub(u string) bool {
+func (p *Prefs) AddSub(u string, allowHTTP bool) (bool, error) {
 	u = strings.TrimSpace(u)
 	ok := false
-	p.Update(func(d *PrefsData) {
+	err := p.Update(func(d *PrefsData) {
 		for _, x := range d.Subs {
 			if x == u {
 				return
 			}
 		}
+		if allowHTTP {
+			d.AllowHTTPSubs = true
+		}
 		d.Subs = append(d.Subs, u)
 		d.SubUpdated = 0
 		ok = true
 	})
-	return ok
+	return ok && err == nil, err
 }
 
-func (p *Prefs) RemoveSub(u string) {
-	p.Update(func(d *PrefsData) {
+func (p *Prefs) RemoveSub(u string) error {
+	err := p.Update(func(d *PrefsData) {
 		var out []string
 		for _, x := range d.Subs {
 			if x != u {
@@ -139,7 +152,11 @@ func (p *Prefs) RemoveSub(u string) {
 		delete(d.Reminded, u)
 		d.SubUpdated = 0
 	})
+	if err != nil {
+		return err
+	}
 	_ = os.Remove(p.cachePath(u))
+	return nil
 }
 
 func (p *Prefs) cachePath(u string) string {

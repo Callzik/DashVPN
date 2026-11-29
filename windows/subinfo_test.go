@@ -57,7 +57,7 @@ func TestLoadSubsKeepsInfo(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	p := LoadPrefs(dir)
-	p.AddSub(srv.URL)
+	p.AddSub(srv.URL, false)
 	c := NewCore(p, dir, dir, dir, &Log{})
 	if _, _, _, err := c.fetch(srv.URL); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 		t.Fatalf("HTTP subscription should require consent, got %v", err)
@@ -88,7 +88,7 @@ func TestRemind(t *testing.T) {
 	dir := t.TempDir()
 	p := LoadPrefs(dir)
 	u := "https://a.example/sub"
-	p.AddSub(u)
+	p.AddSub(u, false)
 	c := NewCore(p, dir, dir, dir, &Log{})
 	var got []string
 	c.Notify = func(title, text string) { got = append(got, title) }

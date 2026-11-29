@@ -41,6 +41,15 @@ func (a *API) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(v)
 	}
+	saveFailed := func(w http.ResponseWriter, err error) bool {
+		if err == nil {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]any{"ok": false, "error": "Не удалось сохранить настройки: " + err.Error()})
+		return true
+	}
 	body := func(r *http.Request) map[string]any {
 		var m map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&m)
@@ -57,7 +66,9 @@ func (a *API) handler() http.Handler {
 		writeJSON(w, map[string]any{"s": a.core.View(), "update": a.upd.View(), "news": news})
 	})
 	api("/api/news/seen", func(w http.ResponseWriter, r *http.Request) {
-		a.prefs.Update(func(d *PrefsData) { d.SeenVer = Version })
+		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.SeenVer = Version })) {
+			return
+		}
 		writeJSON(w, true)
 	})
 	api("/api/update/install", func(w http.ResponseWriter, r *http.Request) { a.upd.Install(); writeJSON(w, true) })
@@ -81,14 +92,16 @@ func (a *API) handler() http.Handler {
 				list = append(list, n)
 			}
 		}
-		a.prefs.Update(func(d *PrefsData) { d.BypassApps = list })
+		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.BypassApps = list })) {
+			return
+		}
 		a.core.Restart()
 		writeJSON(w, true)
 	})
 	api("/api/sites", func(w http.ResponseWriter, r *http.Request) {
 		var list []map[string]string
 		for _, s := range a.prefs.Get().DirectSites {
-			list = append(list, map[string]string{"site": s, "label": SiteLabel(s)})
+			list = append(list, map[string]string{"site": s, "label": SiteLabel(s), "scope": siteScope(s)})
 		}
 		writeJSON(w, map[string]any{"sites": list})
 	})
@@ -100,14 +113,16 @@ func (a *API) handler() http.Handler {
 			}
 		}
 		list := ParseSites(strings.Join(parts, "\n"))
-		a.prefs.Update(func(d *PrefsData) { d.DirectSites = list })
+		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.DirectSites = list })) {
+			return
+		}
 		a.core.Restart()
 		writeJSON(w, true)
 	})
 	api("/api/sites/parse", func(w http.ResponseWriter, r *http.Request) {
 		var list []map[string]string
 		for _, s := range ParseSites(str(body(r)["text"])) {
-			list = append(list, map[string]string{"site": s, "label": SiteLabel(s)})
+			list = append(list, map[string]string{"site": s, "label": SiteLabel(s), "scope": siteScope(s)})
 		}
 		writeJSON(w, map[string]any{"sites": list})
 	})
@@ -116,18 +131,24 @@ func (a *API) handler() http.Handler {
 		writeJSON(w, map[string]any{"servers": a.core.Servers(), "pinned": a.prefs.Get().Pinned})
 	})
 	api("/api/pin", func(w http.ResponseWriter, r *http.Request) {
-		a.core.Pin(str(body(r)["name"]))
+		if saveFailed(w, a.core.Pin(str(body(r)["name"]))) {
+			return
+		}
 		writeJSON(w, true)
 	})
 	api("/api/off", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
 		off, _ := b["off"].(bool)
-		a.core.SetOff(str(b["name"]), off)
+		if saveFailed(w, a.core.SetOff(str(b["name"]), off)) {
+			return
+		}
 		writeJSON(w, true)
 	})
 	api("/api/role", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
-		a.core.SetRole(str(b["name"]), str(b["role"]))
+		if saveFailed(w, a.core.SetRole(str(b["name"]), str(b["role"]))) {
+			return
+		}
 		writeJSON(w, true)
 	})
 	api("/api/apply", func(w http.ResponseWriter, r *http.Request) { a.core.Restart(); writeJSON(w, true) })
@@ -155,24 +176,27 @@ func (a *API) handler() http.Handler {
 			writeJSON(w, map[string]any{"ok": false, "needsHttpConsent": true, "error": "Используйте HTTPS или разрешите HTTP"})
 			return
 		}
-		if !a.prefs.AddSub(u) {
-			writeJSON(w, map[string]any{"ok": false, "error": "Эта подписка уже добавлена"})
+		added, err := a.prefs.AddSub(u, needsConsent)
+		if saveFailed(w, err) {
 			return
 		}
-		if needsConsent {
-			a.prefs.Update(func(d *PrefsData) { d.AllowHTTPSubs = true })
+		if !added {
+			writeJSON(w, map[string]any{"ok": false, "error": "Эта подписка уже добавлена"})
+			return
 		}
 		a.core.Restart()
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	api("/api/subs/remove", func(w http.ResponseWriter, r *http.Request) {
-		a.prefs.RemoveSub(str(body(r)["url"]))
+		if saveFailed(w, a.prefs.RemoveSub(str(body(r)["url"]))) {
+			return
+		}
 		a.core.Restart()
 		writeJSON(w, true)
 	})
 	api("/api/settings", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
-		a.prefs.Update(func(d *PrefsData) {
+		if saveFailed(w, a.prefs.Update(func(d *PrefsData) {
 			if v, ok := b["ruDirect"].(bool); ok {
 				d.RuDirect = v
 			}
@@ -186,7 +210,9 @@ func (a *API) handler() http.Handler {
 			if v, ok := b["autoStart"].(bool); ok {
 				d.AutoStart = v
 			}
-		})
+		})) {
+			return
+		}
 		if _, only := b["autoStart"]; !only || len(b) > 1 {
 			a.core.Restart()
 		}
@@ -207,7 +233,9 @@ func (a *API) handler() http.Handler {
 		writeJSON(w, map[string]any{"ok": true, "on": AutostartEnabled()})
 	})
 	api("/api/refresh", func(w http.ResponseWriter, r *http.Request) {
-		a.prefs.Update(func(d *PrefsData) { d.SubUpdated = 0 })
+		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.SubUpdated = 0 })) {
+			return
+		}
 		a.core.Restart()
 		writeJSON(w, true)
 	})

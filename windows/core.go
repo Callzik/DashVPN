@@ -1397,14 +1397,16 @@ func (c *Core) applyPin(name string) bool {
 }
 
 // Pin: name "" returns to the automatic choice.
-func (c *Core) Pin(name string) {
-	c.prefs.Update(func(d *PrefsData) { d.Pinned = name })
+func (c *Core) Pin(name string) error {
+	if err := c.prefs.Update(func(d *PrefsData) { d.Pinned = name }); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	g := c.gen
 	st := c.state
 	c.mu.Unlock()
 	if st != StOn && st != StWaiting {
-		return
+		return nil
 	}
 	go func() {
 		c.mu.Lock()
@@ -1431,6 +1433,7 @@ func (c *Core) Pin(name string) {
 		c.mu.Unlock()
 		c.refreshStatus()
 	}()
+	return nil
 }
 
 func (c *Core) PingAll() {
@@ -1604,8 +1607,8 @@ func (c *Core) Servers() []ServerView {
 }
 
 // SetRole puts a server into the regular group, the LTE group or both ("" = as the subscription says).
-func (c *Core) SetRole(name, role string) {
-	c.prefs.Update(func(d *PrefsData) {
+func (c *Core) SetRole(name, role string) error {
+	return c.prefs.Update(func(d *PrefsData) {
 		if d.Roles == nil {
 			d.Roles = map[string]string{}
 		}
@@ -1617,8 +1620,8 @@ func (c *Core) SetRole(name, role string) {
 	})
 }
 
-func (c *Core) SetOff(name string, off bool) {
-	c.prefs.Update(func(d *PrefsData) {
+func (c *Core) SetOff(name string, off bool) error {
+	return c.prefs.Update(func(d *PrefsData) {
 		var out []string
 		for _, n := range d.Off {
 			if n != name {

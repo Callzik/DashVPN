@@ -80,12 +80,20 @@ func TestFasterPick(t *testing.T) {
 func TestLoadOK(t *testing.T) {
 	// a plain HTTP URL makes the speed-in "proxy" receive the request itself, so a test server can play it
 	size := 0
+	fallbackSize := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(131072))
-		_, _ = w.Write(make([]byte, size)) // fewer bytes than promised: the connection is cut like a stalled one
+		n := size
+		if r.URL.Host == "fallback.test" {
+			n = fallbackSize
+		}
+		_, _ = w.Write(make([]byte, n)) // fewer bytes than promised: the connection is cut like a stalled one
 	}))
 	defer srv.Close()
 	port, _ := strconv.Atoi(srv.URL[strings.LastIndex(srv.URL, ":")+1:])
+	oldFallback := fallbackLoadURL
+	fallbackLoadURL = "http://fallback.test/file"
+	defer func() { fallbackLoadURL = oldFallback }()
 	old := LoadURL
 	LoadURL = "http://load.test/file"
 	defer func() { LoadURL = old }()
@@ -96,6 +104,10 @@ func TestLoadOK(t *testing.T) {
 	size = 20 * 1024
 	if LoadOK(port, "srv1", "x") {
 		t.Fatal("file cut at 20 KB must fail")
+	}
+	fallbackSize = 131072
+	if !LoadOK(port, "srv1", "x") {
+		t.Fatal("independent endpoint succeeded")
 	}
 }
 

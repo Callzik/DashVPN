@@ -29,6 +29,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     static final String EXTRA_EDIT_HOME = "edit_home";
     private static final int REQ_VPN = 1;
+    private static final int REQ_NOTIFICATIONS = 2;
 
     private Prefs prefs;
     private FrameLayout root;
@@ -710,11 +711,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == REQ_NOTIFICATIONS && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            SubReminder.check(this, prefs);
+        }
+    }
+
     private void askNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && !prefs.askedNotifications()
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             prefs.askedNotifications(true);
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
         }
     }
 

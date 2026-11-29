@@ -55,6 +55,7 @@ public final class Speed {
      * (censors freeze such connections after the first 16–20 KB). A small file has to arrive in full.
      */
     static String loadUrl = "https://speed.cloudflare.com/__down?bytes=131072";
+    static String fallbackLoadUrl = "https://code.jquery.com/jquery-3.7.1.js";
     static final long LOAD_MIN = 100 * 1024;
     static final long LOAD_WINDOW_MS = 10000;
 
@@ -122,8 +123,12 @@ public final class Speed {
 
     /** True when the load check file comes through one server in full. */
     public static boolean loads(int port, String tag, String secret) {
+        return loadsFrom(loadUrl, port, tag, secret) || loadsFrom(fallbackLoadUrl, port, tag, secret);
+    }
+
+    private static boolean loadsFrom(String endpoint, int port, String tag, String secret) {
         try {
-            return download(loadUrl, LOAD_WINDOW_MS, port, tag, secret)[0] >= LOAD_MIN;
+            return download(endpoint, LOAD_WINDOW_MS, port, tag, secret)[0] >= LOAD_MIN;
         } catch (Exception e) {
             return false;
         }
