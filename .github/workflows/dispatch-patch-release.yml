@@ -1,0 +1,17 @@
+name: Dispatch Dash patch releases
+on:
+  push:
+    branches: ['release/dispatch-1.11.4-2.12.4']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Start the two release workflows on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run release-windows.yml --repo "$GITHUB_REPOSITORY" --ref main
+          gh workflow run release-android.yml --repo "$GITHUB_REPOSITORY" --ref main
