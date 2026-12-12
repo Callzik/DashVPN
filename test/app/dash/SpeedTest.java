@@ -33,6 +33,11 @@ public final class SpeedTest {
         }
         List<String> p = Speed.picks(all, many, "s1");
         check(p.size() == Speed.CANDIDATES + 1 && p.get(0).equals("s30") && p.contains("s1"), "20 best by ping plus current");
+        List<String> limited = Speed.meteredPicks(all, many, "s1", frozen);
+        check(limited.equals(Arrays.asList("s30", "s29", "s28", "s1")), "metered budget includes current");
+        check(limited.size() * Speed.METERED_BYTES == 2097152, "2 MiB maximum per metered round");
+        check(Speed.meteredPicks(members, d, "srv2", frozen).equals(Arrays.asList("srv2", "srv3", "srv1")),
+                "metered round skips stalled servers and never repeats current");
         check(Speed.spares(all, many, new HashSet<String>()).size() == Speed.SPARES, "load check spares stay few");
 
         check(Speed.finalists(speeds("a", 5, "b", 40, "c", 20, "d", 30, "e", 0), "a").equals(Arrays.asList("b", "d", "c", "a")),

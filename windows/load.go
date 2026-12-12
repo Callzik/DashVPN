@@ -135,6 +135,8 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 	}
 	c.mu.Lock()
 	c.autoTag, c.deadCount = best, 0
+	// Do not download the same file again on the next watchdog tick.
+	c.lastLoadTag, c.lastLoad, c.loadFails = best, time.Now(), 0
 	c.mu.Unlock()
 	cl.CloseAll() // connections stuck on the stalled server: reopen through the new one
 	c.refreshStatus()

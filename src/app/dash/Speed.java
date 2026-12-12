@@ -38,6 +38,9 @@ public final class Speed {
 
     /** Best servers by ping that get a test download. */
     static final int CANDIDATES = 20;
+    static final int METERED_COUNT = 4;
+    static final int METERED_BYTES = 512 * 1024;
+    static final String METERED_URL = "https://speed.cloudflare.com/__down?bytes=" + METERED_BYTES;
     /** Leaders of the quick round that are measured again one by one (plus the current server). */
     static final int FINALISTS = 3;
     /** Quick round downloads running at once. */
@@ -62,8 +65,8 @@ public final class Speed {
     private Speed() {}
 
     /** Mbit/s through one server, 0 on failure. */
-    public static double measure(int port, String tag, String secret) {
-        return measure(url, WINDOW_MS, port, tag, secret);
+    public static double measure(int port, String tag, String secret, boolean metered) {
+        return measure(metered ? METERED_URL : url, WINDOW_MS, port, tag, secret);
     }
 
     private static double measure(String url, long windowMs, int port, String tag, String secret) {
@@ -184,7 +187,8 @@ public final class Speed {
             byte[] buf = new byte[32 * 1024];
             long start = 0, n = 0, all = 0;
             int k;
-            while ((k = in.read(buf)) > 0) {
+            int limit = METERED_URL.equals(url) ? METERED_BYTES : Integer.MAX_VALUE;
+            while (all < limit && (k = in.read(buf, 0, (int) Math.min(buf.length, limit - all))) > 0) {
                 all += k;
                 spent.addAndGet(k);
                 if (start == 0) start = System.nanoTime();
@@ -229,6 +233,16 @@ public final class Speed {
         List<String> alive = best(members, delays, skip, CANDIDATES);
         if (cur != null && !cur.isEmpty() && !alive.contains(cur)) alive.add(cur);
         return alive;
+    }
+
+    // No preliminary round on metered networks. Include the current server in the budget.
+    static List<String> meteredPicks(List<String> members, Map<String, Integer> delays, String cur, Set<String> skip) {
+        List<String> result = best(members, delays, skip, METERED_COUNT);
+        if (cur != null && !cur.isEmpty() && !skip.contains(cur) && !result.contains(cur)) {
+            if (result.size() == METERED_COUNT) result.remove(result.size() - 1);
+            result.add(cur);
+        }
+        return result;
     }
 
     /** The SPARES best members by ping that answer and are not in skip. */

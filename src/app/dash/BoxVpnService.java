@@ -880,6 +880,10 @@ public class BoxVpnService extends VpnService {
         c.select(ConfigBuilder.SELECTOR, best);
         autoTag = best;
         deadCount = 0;
+        // The spare has just passed the same download check.
+        lastLoadTag = best;
+        lastLoad = System.currentTimeMillis();
+        loadFails = 0;
         try {
             c.closeAll(); // connections stuck on the stalled server: reopen through the new one
         } catch (Exception ignored) {
@@ -941,7 +945,19 @@ public class BoxVpnService extends VpnService {
     /** The server the speed check picked; selected directly like a manual pin, but it is still automatic choice. */
     private volatile String autoTag;
     private volatile boolean speedBusy;
-    private long lastSpeed;
+    private volatile long lastSpeed;
+    private volatile int probeGeneration;
+
+    private boolean allowBenchmark() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        return pm != null && pm.isInteractive() && !pm.isPowerSaveMode();
+    }
+
+    private boolean metered(Network network) {
+        NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+        return caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+    }
     private static final long SPEED_EVERY_MS = 3 * 60 * 1000L;
 
     /** Runs the speed check a few seconds from now, once the first pings have settled. */
@@ -969,28 +985,41 @@ public class BoxVpnService extends VpnService {
      */
     private void speedCheck() throws Exception {
         if (!running || clash == null || AppState.vpn != AppState.ON || AppState.switching || speedBusy || loadBusy
-                || autoTag != null || System.currentTimeMillis() - lastSpeed < SPEED_EVERY_MS) return;
+                || autoTag != null || !allowBenchmark()
+                || (lastSpeed != 0 && android.os.SystemClock.elapsedRealtime() - lastSpeed < SPEED_EVERY_MS)) return;
+        final Network network = underlying;
+        if (network == null) return;
+        final int generation = probeGeneration;
+        final boolean limited = metered(network);
         if (pinnedTag() != null) return;
         final Clash c = clash;
         final String group = activeGroup;
         final String cur = c.now(group);
         Set<String> skip = frozenNow();
         if (skip.contains(cur)) return;
-        final List<String> picks = Speed.picks(c.members(group), c.delays(), cur, skip);
+        final Speed.Alive alive = new Speed.Alive() {
+            @Override public boolean ok() {
+                return running && c == clash && generation == probeGeneration && network.equals(underlying)
+                        && AppState.vpn == AppState.ON && !AppState.switching && autoTag == null
+                        && group.equals(activeGroup) && prefs.pinned().isEmpty() && allowBenchmark()
+                        && (limited || !metered(network));
+            }
+        };
+        if (!alive.ok()) return;
+        final List<String> picks = limited ? Speed.meteredPicks(c.members(group), c.delays(), cur, skip)
+                : Speed.picks(c.members(group), c.delays(), cur, skip);
         if (picks.size() < 2) return;
         speedBusy = true;
-        lastSpeed = System.currentTimeMillis();
+        lastSpeed = android.os.SystemClock.elapsedRealtime();
         new Thread(new Runnable() {
             @Override public void run() {
                 final Map<String, Double> speeds = new HashMap<>();
                 try {
                     List<String> fin = picks;
-                    if (picks.size() > Speed.FINALISTS + 1) {
+                    if (!limited && picks.size() > Speed.FINALISTS + 1) {
                         // quick round through up to 20 servers, a few at a time; the leaders go on
-                        Map<String, Double> q = Speed.quick(picks, ConfigBuilder.SPEED_PORT, c.secret(), new Speed.Alive() {
-                            @Override public boolean ok() { return running && c == clash; }
-                        });
-                        if (!running || c != clash) return;
+                        Map<String, Double> q = Speed.quick(picks, ConfigBuilder.SPEED_PORT, c.secret(), alive);
+                        if (!alive.ok()) return;
                         fin = Speed.finalists(q, cur);
                         StringBuilder sb = new StringBuilder();
                         for (String t : fin) {
@@ -1002,8 +1031,8 @@ public class BoxVpnService extends VpnService {
                         if (fin.size() < 2) return;
                     }
                     for (String t : fin) {
-                        if (!running || c != clash) return;
-                        double v = Speed.measure(ConfigBuilder.SPEED_PORT, t, c.secret());
+                        if (!alive.ok()) return;
+                        double v = Speed.measure(ConfigBuilder.SPEED_PORT, t, c.secret(), limited);
                         speeds.put(t, v);
                         Server s = byTag.get(t);
                         AppState.log("Скорость: " + (s != null ? s.name : t) + " — " + Speed.mbit(v));
@@ -1013,7 +1042,7 @@ public class BoxVpnService extends VpnService {
                     exec.execute(new Runnable() {
                         @Override public void run() {
                             try {
-                                applySpeedPick(c, group, cur, best, speeds.get(best));
+                                if (alive.ok()) applySpeedPick(c, group, cur, best, speeds.get(best));
                             } catch (Throwable t) {
                                 AppState.log("Замер скорости: " + t.getMessage());
                             }
@@ -2017,6 +2046,7 @@ public class BoxVpnService extends VpnService {
     }
 
     private void resetProbes() {
+        probeGeneration++;
         frozen.clear();
         loadFails = 0;
         lastLoad = 0;
