@@ -28,6 +28,7 @@ type PrefsData struct {
 	Pinned        string            `json:"pinned"`
 	Off           []string          `json:"off"`
 	Roles         map[string]string `json:"roles"` // server name -> regular | lte | both, set by the user
+	DNSFilter     bool              `json:"dns_filter"`
 	RuDirect      bool              `json:"ru_direct"`
 	BlockedVPN    bool              `json:"blocked_vpn"`
 	SubUpdated    int64             `json:"sub_updated"`

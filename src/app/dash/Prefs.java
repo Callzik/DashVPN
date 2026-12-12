@@ -105,6 +105,9 @@ public final class Prefs {
     public boolean ruDirect() { return p.getBoolean("ru_direct", true); }
     public void ruDirect(boolean v) { p.edit().putBoolean("ru_direct", v).apply(); }
 
+    public boolean dnsFilter() { return p.getBoolean("dns_filter", false); }
+    public void dnsFilter(boolean v) { p.edit().putBoolean("dns_filter", v).apply(); }
+
     public boolean blockedVpn() { return p.getBoolean("blocked_vpn", true); }
     public void blockedVpn(boolean v) { p.edit().putBoolean("blocked_vpn", v).apply(); }
 

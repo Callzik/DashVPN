@@ -629,6 +629,7 @@ public class BoxVpnService extends VpnService {
         resetProbes();
         autoTag = null;
         ConfigBuilder.Options opt = new ConfigBuilder.Options();
+        opt.dnsFilter = prefs.dnsFilter();
         opt.ruDirect = prefs.ruDirect();
         opt.blockedViaVpn = prefs.blockedVpn();
         opt.directSites = prefs.directSites();

@@ -261,6 +261,8 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
         <div class="row"><div class="grow"><div class="b">Российские сайты напрямую</div></div><div class="switch" id="sw-ru" onclick="setOpt('ruDirect',this)"></div></div>
         <div class="sep"></div>
         <div class="row"><div class="grow"><div class="b">Заблокированное в РФ — через VPN</div></div><div class="switch" id="sw-bl" onclick="setOpt('blockedVpn',this)"></div></div>
+        <div class="sep"></div>
+        <div class="row"><div class="grow"><div class="b">Блокировать рекламу и трекеры</div><div class="m">Локальный DNS-фильтр. Сайты без VPN исключены.</div></div><div class="switch" id="sw-dns" onclick="setOpt('dnsFilter',this)"></div></div>
       </div>
     </div>
 
@@ -494,6 +496,7 @@ async function loadSettings(){
   $('subinfo').textContent=(upd?'Обновлены '+upd.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'Ещё не загружались');
   $('subinfo').style.whiteSpace='pre-line';
   $('sw-http').classList.toggle('on',!!r.allowHttpSubs);
+  $('sw-dns').classList.toggle('on',!!r.dnsFilter);
   $('sw-ru').classList.toggle('on',!!r.ruDirect);$('sw-bl').classList.toggle('on',!!r.blockedVpn);
   $('sw-as').classList.toggle('on',!!r.autoStart);$('sw-ar').classList.toggle('on',!!r.autorun);
   const ap=await api('/api/apps'),si=await api('/api/sites');
@@ -514,7 +517,7 @@ const IC={
 const PAGES={
   subs:{t:'Подписки',c:'#8B7CFF',k:'ссылка подписка ключ vless добавить удалить вставить обновить серверы'},
   start:{t:'Запуск',c:'#F2B544',k:'автозапуск windows вход трей подключаться при запуске автоподключение'},
-  route:{t:'Маршрутизация',c:'#5AA9FF',k:'российские сайты ру рф напрямую заблокированные обход маршруты'},
+  route:{t:'Маршрутизация',c:'#5AA9FF',k:'российские сайты ру рф напрямую заблокированные обход маршруты dns днс реклама трекеры фильтр блокировка'},
   apps:{t:'Приложения без VPN',c:'#FF9F6B',k:'исключения программы игры exe напрямую мимо vpn split'},
   sites:{t:'Сайты без VPN',c:'#6FC3FF',k:'сайты домены адреса исключения напрямую мимо vpn ссылка youtube ip'},
   update:{t:'Обновление',c:'#6BD68A',k:'версия обновить установить загрузка подпись бета beta'},

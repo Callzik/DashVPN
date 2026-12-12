@@ -689,11 +689,12 @@ var tunAddrs = [][2]string{
 // retry=true when the failure is an address conflict worth another address.
 func (c *Core) startSingBox(g int, servers []*Server, group string, idx int) (ok, retry bool, err error) {
 	port, speedPort, secret := freePort(), freePort(), randHex(16)
+	prefs := c.prefs.Get()
 	cfg, err := BuildSingBox(servers, BuildOptions{SpeedPort: speedPort,
-		RuDirect: c.prefs.Get().RuDirect, BlockedVPN: c.prefs.Get().BlockedVPN,
+		DNSFilter: prefs.DNSFilter, RuDirect: prefs.RuDirect, BlockedVPN: prefs.BlockedVPN,
 		RuleDir: c.ruleDir, Secret: secret, ClashPort: port, InitialGroup: group,
-		TunName: "Dash", TunAddr4: tunAddrs[idx][0], TunAddr6: tunAddrs[idx][1], BypassProcs: append(bypassProcs(), c.prefs.Get().BypassApps...),
-		DirectSites: c.prefs.Get().DirectSites})
+		TunName: "Dash", TunAddr4: tunAddrs[idx][0], TunAddr6: tunAddrs[idx][1], BypassProcs: append(bypassProcs(), prefs.BypassApps...),
+		DirectSites: prefs.DirectSites})
 	if err != nil {
 		return false, false, err
 	}

@@ -49,7 +49,7 @@ public class SettingsActivity extends Activity {
     private static final String[] KEYS = {
             "ссылка подписка ключ vless добавить удалить вставить обновить переподключить",
             "белые списки тип сети lte wi-fi вайфай мобильная группа режим выбор",
-            "российские сайты ру рф su напрямую заблокированные обход маршруты",
+            "российские сайты ру рф su напрямую заблокированные обход маршруты dns днс реклама трекеры фильтр блокировка",
             "исключения приложения напрямую мимо vpn split",
             "точка доступа хотспот hotspot прокси socks http пароль логин раздать",
             "плашки порядок оформление вид главный",
@@ -487,6 +487,10 @@ public class SettingsActivity extends Activity {
         rt.addView(Ui.divider(c));
         rt.addView(switchRow(c, "Заблокированные в РФ — через VPN", null, prefs.blockedVpn(), new Toggle() {
             @Override public void set(boolean v) { prefs.blockedVpn(v); sitesChanged = true; }
+        }));
+        rt.addView(Ui.divider(c));
+        rt.addView(switchRow(c, "Блокировать рекламу и трекеры", "Локальный DNS-фильтр. Сайты без VPN исключены.", prefs.dnsFilter(), new Toggle() {
+            @Override public void set(boolean v) { prefs.dnsFilter(v); sitesChanged = true; }
         }));
         col.addView(rt, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
     }

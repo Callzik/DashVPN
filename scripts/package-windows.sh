@@ -9,7 +9,7 @@ V=$(sed -n 's/^const Version = "\(.*\)"/\1/p' windows/app.go)
 windows/build.sh
 D=out/pkg/Dash-Windows-$V
 rm -rf out/pkg && mkdir -p "$D"
-cp windows/Dash.exe "$D/"
+cp windows/Dash.exe assets/DNS-LICENSE.txt "$D/"
 sed -e "s/@VERSION@/$V/; s/@SING_BOX_VERSION@/$SING_BOX_VERSION/; s/@XRAY_VERSION@/$XRAY_VERSION/" \
   "windows/dist/Прочитай.txt" > "$D/Прочитай.txt"
 rm -f "out/Dash-Windows-$V.zip"

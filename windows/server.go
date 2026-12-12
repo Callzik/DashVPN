@@ -164,7 +164,7 @@ func (a *API) handler() http.Handler {
 		for _, u := range d.Subs {
 			list = append(list, map[string]any{"url": u, "name": a.prefs.SubLabel(u), "ring": Ring(d.Infos[u], time.Now())})
 		}
-		writeJSON(w, map[string]any{"subs": list, "updated": d.SubUpdated, "allowHttpSubs": d.AllowHTTPSubs, "ruDirect": d.RuDirect, "blockedVpn": d.BlockedVPN, "autoStart": d.AutoStart,
+		writeJSON(w, map[string]any{"subs": list, "updated": d.SubUpdated, "allowHttpSubs": d.AllowHTTPSubs, "dnsFilter": d.DNSFilter, "ruDirect": d.RuDirect, "blockedVpn": d.BlockedVPN, "autoStart": d.AutoStart,
 			"autorun": AutostartEnabled(), "summary": a.core.View().Summary})
 	})
 	api("/api/subs/add", func(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +201,9 @@ func (a *API) handler() http.Handler {
 	api("/api/settings", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
 		if saveFailed(w, a.prefs.Update(func(d *PrefsData) {
+			if v, ok := b["dnsFilter"].(bool); ok {
+				d.DNSFilter = v
+			}
 			if v, ok := b["ruDirect"].(bool); ok {
 				d.RuDirect = v
 			}
