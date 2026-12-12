@@ -19,11 +19,12 @@ const (
 
 // Server is one server from a subscription, already converted to a sing-box outbound.
 type Server struct {
-	RawName   string
-	Name      string
-	Tag       string
-	Group     int
-	OrigGroup int
+	RawName            string
+	Profile, ProfileID string
+	Name               string
+	Tag                string
+	Group              int
+	OrigGroup          int
 	// Both: the user put this server into the LTE group too; Group is then GroupRegular
 	Both          bool
 	Off           bool
@@ -34,6 +35,12 @@ type Server struct {
 	// Xray outbound for transports sing-box lacks (xhttp); Outbound is then a socks hop to the bundled Xray.
 	Xray     map[string]any
 	XrayDeps []map[string]any
+}
+
+func (s *Server) inProfile(pin string) bool {
+	return s.ProfileID != "" && s.Group != GroupExcluded &&
+		((s.Group == GroupRegular && pin == "@profile:"+s.ProfileID) ||
+			((s.Group == GroupLTE || s.Both) && pin == "@lte:"+s.ProfileID))
 }
 
 func (s *Server) GroupLabel() string {

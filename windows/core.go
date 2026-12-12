@@ -1314,11 +1314,21 @@ func (c *Core) watchPinned(g int, cl *Clash, tag string) {
 	warn := false
 	if d > 0 {
 		c.deadCount = 0
-	} else if c.deadCount < 2 {
+	} else {
 		c.deadCount++
 		warn = c.deadCount == 2
 	}
+	retry := c.deadCount >= 2
+	current := c.byTag[tag]
 	c.mu.Unlock()
+	if retry && current != nil {
+		pin := c.prefs.Get().Pinned
+		if current.inProfile(pin) && c.selectProfile(cl, pin, tag) {
+			cl.CloseAll()
+			c.refreshStatus()
+			return
+		}
+	}
 	if warn {
 		c.showBanner("Выбранный сервер не отвечает", 2)
 	}
@@ -1390,13 +1400,63 @@ func (c *Core) applyPin(name string) bool {
 	}
 	c.mu.Unlock()
 	if tag == "" {
-		return false
+		return c.selectProfile(cl, name, "")
 	}
 	_ = cl.Select(Selector, tag)
 	c.mu.Lock()
 	c.deadCount = 0
 	c.mu.Unlock()
 	c.log.Add("Сервер выбран вручную: " + name)
+	return true
+}
+
+// Limit failover to the chosen profile. Keep the pin when all its members are offline.
+func (c *Core) selectProfile(cl *Clash, pin, failed string) bool {
+	c.mu.Lock()
+	var tags []string
+	for _, s := range c.servers {
+		if s.inProfile(pin) && s.Tag != failed {
+			tags = append(tags, s.Tag)
+		}
+	}
+	c.mu.Unlock()
+	if len(tags) == 0 {
+		return false
+	}
+	var mu sync.Mutex
+	delays := map[string]int{}
+	cl.TestTags(tags, 4000, func(tag string, d int) {
+		mu.Lock()
+		delays[tag] = d
+		mu.Unlock()
+	})
+	if c.cl() != cl || c.prefs.Get().Pinned != pin {
+		return failed == ""
+	}
+	c.mu.Lock()
+	best := ""
+	for _, tag := range tags {
+		d := delays[tag]
+		c.pings[tag] = d
+		if d > 0 && (best == "" || d < delays[best]) {
+			best = tag
+		}
+	}
+	c.mu.Unlock()
+	if best == "" {
+		if failed != "" {
+			return false
+		}
+		best = tags[0]
+	}
+	if err := cl.Select(Selector, best); err != nil {
+		c.log.Add("Не удалось выбрать сервер профиля")
+		return false
+	}
+	c.mu.Lock()
+	c.deadCount = 0
+	c.mu.Unlock()
+	c.log.Add("Выбран сервер профиля: " + c.nameOf(best))
 	return true
 }
 
@@ -1550,12 +1610,14 @@ func (c *Core) View() StateView {
 }
 
 type ServerView struct {
-	Name  string `json:"name"`
-	Group string `json:"group"`
-	Sub   string `json:"sub"`
-	Off   bool   `json:"off"`
-	Ping  int    `json:"ping"` // 0 unknown, -1 no answer
-	Xhttp bool   `json:"xhttp"`
+	Name      string `json:"name"`
+	Profile   string `json:"profile,omitempty"`
+	ProfileID string `json:"profileId,omitempty"`
+	Group     string `json:"group"`
+	Sub       string `json:"sub"`
+	Off       bool   `json:"off"`
+	Ping      int    `json:"ping"` // 0 unknown, -1 no answer
+	Xhttp     bool   `json:"xhttp"`
 }
 
 func (c *Core) Servers() []ServerView {
@@ -1586,7 +1648,7 @@ func (c *Core) Servers() []ServerView {
 		if r := roles[s.Name]; r != "" {
 			g = r // chosen while the core runs the old list: show it now, applied on reconnect
 		}
-		out = append(out, ServerView{Name: s.Name, Group: g, Sub: s.Sub, Off: off[s.Name], Ping: pings[s.Tag], Xhttp: s.Xray != nil})
+		out = append(out, ServerView{Name: s.Name, Profile: s.Profile, ProfileID: s.ProfileID, Group: g, Sub: s.Sub, Off: off[s.Name], Ping: pings[s.Tag], Xhttp: s.Xray != nil})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]

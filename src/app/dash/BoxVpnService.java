@@ -1083,9 +1083,15 @@ public class BoxVpnService extends VpnService {
         }
         AppState.ping = -1;
         AppState.changed();
-        if (deadCount < 2 && ++deadCount == 2) {
-            AppState.banner("Выбранный сервер не отвечает", 2);
+        if (++deadCount < 2) return;
+        String pin = prefs.pinned();
+        Server current = byTag.get(tag);
+        if (current != null && current.inProfile(pin) && selectProfile(pin, tag)) {
+            clash.closeAll();
+            refreshStatus();
+            return;
         }
+        if (deadCount == 2) AppState.banner("Выбранный сервер не отвечает", 2);
     }
 
     /** Selects a server by name; false when there is no such server. */
@@ -1098,7 +1104,36 @@ public class BoxVpnService extends VpnService {
                 return true;
             }
         }
-        return false;
+        return selectProfile(name, null);
+    }
+
+    // Always stay within the selected profile, even if none of its members answers.
+    private boolean selectProfile(String pin, String failed) throws Exception {
+        final Clash c = clash;
+        List<String> tags = new ArrayList<>();
+        for (Server s : servers) {
+            if (s.inProfile(pin) && !s.tag.equals(failed)) tags.add(s.tag);
+        }
+        if (tags.isEmpty()) return false;
+        final Map<String, Integer> delays = new ConcurrentHashMap<>();
+        c.testTags(tags, 4000, new Clash.Listener() {
+            @Override public void onResult(String tag, int delay) {
+                delays.put(tag, delay);
+            }
+        });
+        if (!running || clash != c || !pin.equals(prefs.pinned())) return failed == null;
+        AppState.pings.putAll(delays);
+        String best = null;
+        for (String tag : tags) {
+            Integer d = delays.get(tag);
+            if (d != null && d > 0 && (best == null || d < delays.get(best))) best = tag;
+        }
+        if (best == null && failed != null) return false;
+        String tag = best != null ? best : tags.get(0);
+        c.select(ConfigBuilder.SELECTOR, tag);
+        deadCount = 0;
+        AppState.log("Выбран сервер профиля: " + nameOf(tag));
+        return true;
     }
 
     /** name = "" returns to automatic choice. Called from the servers screen. */

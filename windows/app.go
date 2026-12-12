@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-const Version = "1.11.5"
+const Version = "1.11.6"
 
 //go:embed assets/rules/*.srs
 var rulesFS embed.FS

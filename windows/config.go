@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -211,7 +212,11 @@ func MergeSubs(entries []SubEntry, warnings, stubs *[]string) []*Server {
 			*stubs = append(*stubs, e.Name+": «"+stub+"»")
 			continue
 		}
+		source := sha256.Sum256([]byte(e.URL))
 		for _, s := range list {
+			if s.ProfileID != "" {
+				s.ProfileID = fmt.Sprintf("%x", sha256.Sum256(append(source[:], s.ProfileID...)))
+			}
 			s.Sub = e.Name
 			out = append(out, s)
 		}

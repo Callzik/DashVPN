@@ -122,6 +122,10 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 .srow .mic{width:36px;height:36px;border-radius:11px}.srow .mic svg{width:20px;height:20px}
 .mrow.srow+.mrow.srow::before{left:64px}
 .srow.off{opacity:.4}
+.srow .fold{background:transparent;color:var(--muted);border:0;cursor:pointer;width:40px;height:40px;flex:none;border-radius:12px;padding:0;font-size:18px}
+.srow .fold:hover{background:var(--surface2);color:var(--fg)}
+.srow.member{padding-left:32px}
+.srow .wrap{overflow-wrap:anywhere;line-height:1.25}
 .srow .b{font-weight:500}.srow.sel .b{font-weight:700}
 .live{width:7px;height:7px;border-radius:4px;background:var(--accent);flex:none;box-shadow:0 0 0 3px rgba(139,124,255,.2)}
 .ping{display:inline-flex;align-items:center;gap:6px;line-height:1;font-weight:600;font-size:13px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -398,13 +402,35 @@ function pingPill(p){
   const l=p<150?3:p<400?2:1;return `<span class="ping p${4-pq(p)}"><span class="bars l${l}"><i></i><i></i><i></i></span>${p}</span>`}
 const AUTO_IC='<svg viewBox="0 0 24 24" fill="none" stroke="#8B7CFF" stroke-width="1.8" stroke-linejoin="round"><path d="M13 2.5 5 13.5h6.5l-1 8 8.5-11h-6.5z"/></svg>';
 const TICK='<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-function srow(s,pinned){
-  const [flag,title]=splitFlag(s.name);
-  const sel=pinned===s.name,now=!pinned&&S.state==='on'&&S.server===s.name;
+const openProfiles=new Set();
+function profileRows(items,pinned,section,search){
+  const groups=new Map();
+  for(const s of items){
+    const id=search||!s.profileId?s:(section==='LTE'?'@lte:':'@profile:')+s.profileId;
+    if(!groups.has(id))groups.set(id,[]);
+    groups.get(id).push(s);
+  }
+  let html='';
+  for(const [id,members] of groups){
+    if(typeof id!=='string'){html+=srow(members[0],pinned);continue}
+    const key=(members[0].off?'off:':'')+id,open=openProfiles.has(key);
+    const first=members.reduce((a,b)=>b.ping>0&&(a.ping<=0||b.ping<a.ping)?b:a);
+    const selected=!first.off&&(pinned===id||(!open&&members.some(s=>s.name===pinned)));
+    const active=!pinned&&S.state==='on'&&members.some(s=>s.name===S.server);
+    html+=srow({...first,name:id},pinned,{key,open,selected,active,count:members.length});
+    if(open)for(const s of members)html+=srow(s,pinned,null,pinned===id);
+  }
+  return html;
+}
+function srow(s,pinned,profile=null,profileActive=false){
+  const [flag,title]=splitFlag(profile?s.profile:s.name);
+  const sel=profile?profile.selected:pinned===s.name,now=profile?profile.active:(!pinned||profileActive)&&S.state==='on'&&S.server===s.name;
   const tile=flag?`<div class="flag">${flag}</div>`:`<div class="flag txt">${esc((title.trim()[0]||'?').toUpperCase())}</div>`;
   const tip=[s.xhttp?'xhttp':'',s.sub].filter(Boolean).join(' · ');
-  return `<div class="mrow srow${sel?' sel':''}${s.off?' off':''}" data-name="${esc(s.name)}" data-off="${s.off}" data-group="${s.group}"${tip?` title="${esc(tip)}"`:''}>${tile}
-    <div class="grow b ell">${esc(title)}</div>${now?'<span class="live" title="Используется сейчас"></span>':''}${s.off?'':pingPill(s.ping)}${sel?TICK:''}</div>`}
+  const detail=profile?`<div class="sub ell">${s.off?'Отключено':'Авто'} · ${profile.count}${s.sub?' · '+esc(s.sub):''}</div>`:'';
+  const arrow=profile?`<button class="fold" aria-expanded="${profile.open}" aria-label="${profile.open?'Свернуть':'Раскрыть'} ${esc(title)}" data-key="${esc(profile.key)}">${profile.open?'⌃':'⌄'}</button>`:'';
+  return `<div class="mrow srow${sel?' sel':''}${s.off?' off':''}${!profile&&s.profileId?' member':''}" data-name="${esc(s.name)}" data-off="${s.off}" data-group="${s.group}"${tip?` title="${esc(tip)}"`:''}>${tile}
+    <div class="grow"><div class="b wrap">${esc(title)}</div>${detail}</div>${now?'<span class="live" title="Используется сейчас"></span>':''}${s.off?'':pingPill(s.ping)}${sel?TICK:''}${arrow}</div>`}
 /* subscription orbit: arc = traffic spent, number = days left; amber when running out, red "!" when over, dotted when unlimited */
 const RING_COL={ok:'var(--accent)',low:'var(--warn)',over:'var(--bad)',unlimited:'var(--accent)'};
 function ringSvg(g){
@@ -427,11 +453,17 @@ async function loadServers(){
   const groups=[['',shown.filter(s=>!s.off&&s.group!=='lte')],['LTE',shown.filter(s=>!s.off&&s.group!=='regular')],['Отключены',shown.filter(s=>s.off)]];
   let h='';
   for(const [name,items] of groups)if(items.length)
-    h+=(name?`<div class="glabel">${name}</div>`:'<div style="height:12px"></div>')+`<div class="mgroup">${items.map(s=>srow(s,pinned)).join('')}</div>`;
+    h+=(name?`<div class="glabel">${name}</div>`:'<div style="height:12px"></div>')+`<div class="mgroup">${profileRows(items,pinned,name,q)}</div>`;
   if(!shown.length)h=`<div class="m" style="text-align:center;padding-top:32px">${q?'Ничего не нашлось':'Серверов пока нет'}</div>`;
   const box=$('srvlist');const sc=box.parentNode;const top=sc.scrollTop;box.innerHTML=h;sc.scrollTop=top;
   box.querySelectorAll('.srow[data-name]').forEach(el=>{
     const name=el.dataset.name,off=el.dataset.off==='true';
+    const fold=el.querySelector('.fold');
+    if(fold){
+      fold.onclick=e=>{e.stopPropagation();const k=fold.dataset.key;if(!openProfiles.delete(k))openProfiles.add(k);loadServers()};
+      el.onclick=()=>off?fold.click():pin(name,el.querySelector('.b').textContent);
+      return;
+    }
     el.onclick=()=>off?toast('Сервер отключён. Правый клик — включить'):pin(name);
     el.oncontextmenu=e=>{e.preventDefault();const g=el.dataset.group;
       const role=r=>async()=>{await api('/api/role',{name,role:r});offChanged=true;loadServers()};
@@ -440,7 +472,7 @@ async function loadServers(){
   });
 }
 function clearSrvSearch(){$('srvsearch').value='';srvQuery='';loadServers()}
-async function pin(name){await api('/api/pin',{name});toast(name?'Выбран: '+name:'Автовыбор');setTimeout(poll,600);loadServers()}
+async function pin(name,label=name){await api('/api/pin',{name});toast(name?'Выбран: '+label:'Автовыбор');setTimeout(poll,600);loadServers()}
 function leaveServers(){show('main');if(offChanged&&S.state!=='off'){api('/api/apply');toast('Переподключение для применения')}offChanged=false}
 // items: [label, fn, checked?]; null draws a separator
 function openMenu(x,y,items){const m=$('menu');m.innerHTML='';
