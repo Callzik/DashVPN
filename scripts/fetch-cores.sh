@@ -39,16 +39,25 @@ android() {
   sha256sum "$OUT"/sbhelper-android-arm64 "$OUT"/xray-android-arm64
 }
 
+# Recent Windows runners include 7-Zip but may lack unzip.
+extract_exe() {
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o -j "$1" "$2" -d windows/bin
+  else
+    7z e -y -owindows/bin "$1" "$2"
+  fi
+}
+
 windows() {
   mkdir -p windows/bin
   echo "== sing-box.exe $SING_BOX_VERSION"
   fetch "https://github.com/SagerNet/sing-box/releases/download/v$SING_BOX_VERSION/sing-box-$SING_BOX_VERSION-windows-amd64.zip" \
     "$SING_BOX_WINDOWS_SHA256" "$TMP/sb.zip"
-  unzip -q -o -j "$TMP/sb.zip" "sing-box-$SING_BOX_VERSION-windows-amd64/sing-box.exe" -d windows/bin
+  extract_exe "$TMP/sb.zip" "sing-box-$SING_BOX_VERSION-windows-amd64/sing-box.exe"
   echo "== xray.exe $XRAY_VERSION"
   fetch "https://github.com/XTLS/Xray-core/releases/download/v$XRAY_VERSION/Xray-windows-64.zip" \
     "$XRAY_WINDOWS_SHA256" "$TMP/xray.zip"
-  unzip -q -o "$TMP/xray.zip" xray.exe -d windows/bin
+  extract_exe "$TMP/xray.zip" xray.exe
   sha256sum windows/bin/*.exe
 }
 
