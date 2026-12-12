@@ -9,6 +9,10 @@ public final class Server {
     public static final int EXCLUDED = 2;
 
     public String rawName;
+    String fingerprint = "";
+    String key(String scope) {
+        return scope.isEmpty() || fingerprint.isEmpty() ? "" : scope + ":" + fingerprint;
+    }
     // Only named multi-outbound JSON configs have a profile. Its key is scoped to the subscription.
     public String profile = "", profileId = "";
 

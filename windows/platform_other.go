@@ -69,3 +69,6 @@ func SetAutostart(on bool) error {
 }
 func syncInstalled()       {}
 func installedExe() string { return "" }
+
+// Linux builds run local integration tests only.
+func networkID() string { return "test" }

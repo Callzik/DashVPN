@@ -32,6 +32,7 @@ const (
 
 // Core runs the cores and does what the Android BoxVpnService does: subscriptions, auto choice, watchdog.
 type Core struct {
+	quality qualityHistory
 	// Notify shows a system notification (the tray balloon on Windows); nil means none.
 	Notify func(title, text string)
 
@@ -78,6 +79,7 @@ type Core struct {
 	loadFails   int
 	lastLoad    time.Time
 	lastLoadTag string
+	lastNetwork string
 
 	serverName, group  string
 	ping, alive, gsize int
@@ -479,6 +481,7 @@ func (c *Core) applyServers(list []*Server, warnings []string) {
 	reg, lte, ex := 0, 0, 0
 	byTag := map[string]*Server{}
 	for _, s := range list {
+		s.fingerprint = fingerprint(s)
 		byTag[s.Tag] = s
 		switch s.Group {
 		case GroupRegular:
@@ -847,6 +850,9 @@ func (c *Core) ensureWorkingGroup(g int, group string, initial bool) string {
 	}
 	var res map[string]int
 	if initial {
+		if c.tryRecent(g, cl, group, networkID) {
+			return group
+		}
 		res = c.quickTest(g, cl, group)
 	} else {
 		res = cl.TestGroup(group, 5000)
@@ -1250,6 +1256,7 @@ func (c *Core) watch(g int) {
 	c.mu.Lock()
 	c.deadCount = 0
 	c.mu.Unlock()
+	c.recordDisconnect(g, cl, tag, group)
 	res := cl.GroupCheck(group, 5000)
 	now := cl.Now(group)
 	if len(res) == 0 {
@@ -1290,6 +1297,7 @@ func (c *Core) watchAuto(g int, cl *Clash, group, tag string) {
 	c.mu.Lock()
 	c.deadCount = 0
 	c.mu.Unlock()
+	c.recordDisconnect(g, cl, tag, group)
 	c.clearAuto(cl, group)
 	if res := cl.GroupCheck(group, 5000); len(res) == 0 && len(cl.TestGroup(group, 4000)) == 0 {
 		c.reevaluate(g, "dead")

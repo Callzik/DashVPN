@@ -601,7 +601,10 @@ public class BoxVpnService extends VpnService {
         AppState.servers = parsed;
         AppState.pings.clear();
         byTag.clear();
-        for (Server s : servers) byTag.put(s.tag, s);
+        for (Server s : servers) {
+            s.fingerprint = Quality.fingerprint(s);
+            byTag.put(s.tag, s);
+        }
         hasRegular = reg > 0;
         hasLte = lte > 0;
         serversSig = signature(servers);
@@ -755,6 +758,7 @@ public class BoxVpnService extends VpnService {
         Server s = byTag.get(tag);
         AppState.log("Сервер " + (s != null ? s.name : tag) + " не ответил (" + deadCount + ")");
         if (deadCount < 2) return;
+        quality.record(sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
         deadCount = 0;
         // let the group re-test everything and move to the best live server
         Map<String, Integer> res = clash.groupCheck(group, 5000);
@@ -781,7 +785,47 @@ public class BoxVpnService extends VpnService {
 
     /* ---------- load check: a server can answer pings and still stall every real download ---------- */
 
-    private static final long LOAD_EVERY_MS = 5 * 60 * 1000L;
+    private static final Quality quality = new Quality();
+
+    private String scope(String group) {
+        Network n = underlying;
+        return n == null ? "" : n.getNetworkHandle() + ":" + group;
+    }
+
+    private String sampleKey(String tag, String group) {
+        Server s = byTag.get(tag);
+        return s == null ? "" : s.key(scope(group));
+    }
+
+    private boolean fastStart(String group) {
+        final String scope = scope(group);
+        Server candidate = quality.recent(servers, scope, ConfigBuilder.GROUP_LTE.equals(group),
+                android.os.SystemClock.elapsedRealtime());
+        if (candidate == null || !prefs.pinned().isEmpty()) return false;
+        int generation = probeGeneration;
+        Clash c = clash;
+        try {
+            int delay = c.proxyDelay(candidate.tag, ConfigBuilder.TEST_URL, 900, 1200);
+            if (!running || c != clash || generation != probeGeneration || !scope.equals(scope(group))
+                    || !prefs.pinned().isEmpty()) return false;
+            if (delay <= 0 || delay > 500) {
+                quality.record(candidate.key(scope), false, 0, android.os.SystemClock.elapsedRealtime());
+                return false;
+            }
+            c.select(ConfigBuilder.SELECTOR, candidate.tag);
+            autoTag = candidate.tag;
+            activeGroup = group;
+            AppState.group = group;
+            AppState.regularBlocked = false;
+            AppState.alive = 1;
+            AppState.groupSize = countGroup(group);
+            AppState.pings.put(candidate.tag, delay);
+            AppState.log("Быстрый старт: " + candidate.name + " · " + delay + " мс");
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
     /** How long a server that failed the load check is left out of the automatic choice. */
     private static final long FROZEN_MS = 15 * 60 * 1000L;
     private final Map<String, Long> frozen = new ConcurrentHashMap<>();
@@ -808,8 +852,11 @@ public class BoxVpnService extends VpnService {
      */
     private void maybeLoadCheck(final String tag) {
         if (loadBusy || speedBusy) return;
-        long now = System.currentTimeMillis();
-        if (tag.equals(lastLoadTag) && loadFails == 0 && now - lastLoad < LOAD_EVERY_MS) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        final String key = sampleKey(tag, activeGroup);
+        if (tag.equals(lastLoadTag) && loadFails == 0 && now - lastLoad < quality.interval(key, now)) return;
+        final int generation = probeGeneration;
+        final int delay = AppState.ping;
         if (!tag.equals(lastLoadTag)) loadFails = 0;
         lastLoad = now;
         lastLoadTag = tag;
@@ -819,7 +866,7 @@ public class BoxVpnService extends VpnService {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    loadCheck(c, group, tag);
+                    loadCheck(c, group, tag, key, generation, delay);
                 } catch (Throwable t) {
                     AppState.log("Проверка загрузки: " + t.getMessage());
                 } finally {
@@ -829,12 +876,13 @@ public class BoxVpnService extends VpnService {
         }, "load-check").start();
     }
 
-    private void loadCheck(final Clash c, final String group, final String tag) throws Exception {
+    private void loadCheck(final Clash c, final String group, final String tag, String key, final int generation, int delay) throws Exception {
         final String name = nameOf(tag);
         // urltest can return to a stalled server because it still answers pings.
         if (!frozenNow().contains(tag)) {
             boolean loaded = Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret());
-            if (!running || c != clash || !tag.equals(lastLoadTag)) return;
+            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag)) return;
+            quality.record(key, loaded, delay, android.os.SystemClock.elapsedRealtime());
             if (loaded) {
                 loadFails = 0;
                 return;
@@ -848,7 +896,7 @@ public class BoxVpnService extends VpnService {
         for (String t : Speed.spares(c.members(group), c.delays(), frozenNow())) {
             if (!running || c != clash) return;
             boolean passed = Speed.loads(ConfigBuilder.SPEED_PORT, t, c.secret());
-            if (!running || c != clash || !tag.equals(lastLoadTag)) return;
+            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag)) return;
             if (passed) {
                 pick = t;
                 break;
@@ -860,7 +908,7 @@ public class BoxVpnService extends VpnService {
         exec.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    applyLoadPick(c, group, tag, name, best);
+                    if (generation == probeGeneration) applyLoadPick(c, group, tag, name, best);
                 } catch (Throwable t) {
                     AppState.log("Проверка загрузки: " + t.getMessage());
                 }
@@ -882,7 +930,8 @@ public class BoxVpnService extends VpnService {
         deadCount = 0;
         // The spare has just passed the same download check.
         lastLoadTag = best;
-        lastLoad = System.currentTimeMillis();
+        lastLoad = android.os.SystemClock.elapsedRealtime();
+        quality.record(sampleKey(best, group), true, 0, lastLoad);
         loadFails = 0;
         try {
             c.closeAll(); // connections stuck on the stalled server: reopen through the new one
@@ -1033,6 +1082,8 @@ public class BoxVpnService extends VpnService {
                     for (String t : fin) {
                         if (!alive.ok()) return;
                         double v = Speed.measure(ConfigBuilder.SPEED_PORT, t, c.secret(), limited);
+                        if (!alive.ok()) return;
+                        quality.speed(sampleKey(t, group), v, android.os.SystemClock.elapsedRealtime());
                         speeds.put(t, v);
                         Server s = byTag.get(t);
                         AppState.log("Скорость: " + (s != null ? s.name : t) + " — " + Speed.mbit(v));
@@ -1088,6 +1139,7 @@ public class BoxVpnService extends VpnService {
         Server s = byTag.get(tag);
         AppState.log("Сервер " + (s != null ? s.name : tag) + " не ответил (" + deadCount + ")");
         if (deadCount < 2) return;
+        quality.record(sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
         deadCount = 0;
         clearAuto(group);
         if (clash.groupCheck(group, 5000).isEmpty() && clash.testGroup(group, 4000).isEmpty()) {
@@ -1410,6 +1462,7 @@ public class BoxVpnService extends VpnService {
 
     /** Tests the group, falls back to the other group. Returns the group in use or null. */
     private String ensureWorkingGroup(String group, boolean initial) throws Exception {
+        if (initial && fastStart(group)) return group;
         Map<String, Integer> res = initial ? quickTest(group) : clash.testGroup(group, 5000);
         AppState.log("Пинг (" + groupLabel(group) + "): отвечают " + res.size() + " из " + countGroup(group));
         String use = group;

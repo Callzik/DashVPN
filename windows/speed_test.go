@@ -78,6 +78,12 @@ func TestFasterPick(t *testing.T) {
 }
 
 func TestLoadOK(t *testing.T) {
+	before, speed := loadBytes.Load(), speedBytes.Load()
+	defer func() {
+		if loadBytes.Load() <= before || speedBytes.Load() != speed || testBytes() != loadBytes.Load()+speed {
+			t.Error("wrong probe accounting")
+		}
+	}()
 	// a plain HTTP URL makes the speed-in "proxy" receive the request itself, so a test server can play it
 	size := 0
 	fallbackSize := 0

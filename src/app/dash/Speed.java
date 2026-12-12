@@ -32,9 +32,12 @@ import javax.net.ssl.SSLSocketFactory;
 public final class Speed {
     static String url = "https://speed.cloudflare.com/__down?bytes=2000000";
     /** Bytes the speed and load checks downloaded, so the traffic shown to the user leaves them out. */
-    private static final AtomicLong spent = new AtomicLong();
+    private static final AtomicLong speedBytes = new AtomicLong();
+    private static final AtomicLong loadBytes = new AtomicLong();
 
-    static long spent() { return spent.get(); }
+    static long speedSpent() { return speedBytes.get(); }
+    static long loadSpent() { return loadBytes.get(); }
+    static long spent() { return speedSpent() + loadSpent(); }
 
     /** Best servers by ping that get a test download. */
     static final int CANDIDATES = 20;
@@ -71,7 +74,7 @@ public final class Speed {
 
     private static double measure(String url, long windowMs, int port, String tag, String secret) {
         try {
-            double[] r = download(url, windowMs, port, tag, secret);
+            double[] r = download(url, windowMs, port, tag, secret, speedBytes);
             if (r[1] < 64 * 1024 || r[2] <= 0) return 0;
             return r[1] * 8 / r[2] / 1e6;
         } catch (Exception e) {
@@ -131,7 +134,7 @@ public final class Speed {
 
     private static boolean loadsFrom(String endpoint, int port, String tag, String secret) {
         try {
-            return download(endpoint, LOAD_WINDOW_MS, port, tag, secret)[0] >= LOAD_MIN;
+            return download(endpoint, LOAD_WINDOW_MS, port, tag, secret, loadBytes)[0] >= LOAD_MIN;
         } catch (Exception e) {
             return false;
         }
@@ -141,7 +144,7 @@ public final class Speed {
      * Downloads through one server for up to windowMs after the first data.
      * Returns {all bytes, bytes after the first chunk, seconds since the first chunk}.
      */
-    private static double[] download(String url, long windowMs, int port, String tag, String secret) throws Exception {
+    private static double[] download(String url, long windowMs, int port, String tag, String secret, AtomicLong counter) throws Exception {
         URL u = new URL(url);
         boolean tls = "https".equals(u.getProtocol());
         String host = u.getHost();
@@ -190,7 +193,7 @@ public final class Speed {
             int limit = METERED_URL.equals(url) ? METERED_BYTES : Integer.MAX_VALUE;
             while (all < limit && (k = in.read(buf, 0, (int) Math.min(buf.length, limit - all))) > 0) {
                 all += k;
-                spent.addAndGet(k);
+                counter.addAndGet(k);
                 if (start == 0) start = System.nanoTime();
                 else n += k;
                 if ((System.nanoTime() - start) / 1000000 > windowMs) {

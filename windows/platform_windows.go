@@ -150,3 +150,31 @@ func waitPid(pid int) {
 	defer windows.CloseHandle(h)
 	_, _ = windows.WaitForSingleObject(h, 20000)
 }
+
+// Do not guess the physical connection when there are multiple active gateways.
+func networkID() string {
+	size := uint32(16 * 1024)
+	for attempt := 0; attempt < 3; attempt++ {
+		buf := make([]byte, size)
+		first := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0]))
+		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, windows.GAA_FLAG_INCLUDE_GATEWAYS, 0, first, &size)
+		if err == windows.ERROR_BUFFER_OVERFLOW {
+			continue
+		}
+		if err != nil {
+			return ""
+		}
+		id := ""
+		for a := first; a != nil; a = a.Next {
+			if a.OperStatus != windows.IfOperStatusUp || a.FirstGatewayAddress == nil || a.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK || windows.UTF16PtrToString(a.FriendlyName) == "Dash" {
+				continue
+			}
+			if a.NetworkGuid == (windows.GUID{}) || id != "" {
+				return ""
+			}
+			id = a.NetworkGuid.String()
+		}
+		return id
+	}
+	return ""
+}

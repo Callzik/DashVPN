@@ -10,7 +10,10 @@ import java.util.Set;
 /** Choice rules of the speed check. */
 public final class SpeedTest {
     public static void main(String[] args) throws Exception {
+        long before = Speed.loadSpent(), speed = Speed.speedSpent();
         checkFallbackProbe();
+        check(Speed.loadSpent() > before && speed == Speed.speedSpent(), "load probes counted separately");
+        check(Speed.spent() == Speed.loadSpent() + speed, "probe totals");
         Map<String, Integer> d = new HashMap<>();
         d.put("srv1", 300);
         d.put("srv2", 90);

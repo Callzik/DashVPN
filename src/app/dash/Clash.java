@@ -40,7 +40,7 @@ public final class Clash {
         URL u = new URL("http://127.0.0.1:" + ConfigBuilder.CLASH_PORT + path);
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
         try {
-            c.setConnectTimeout(3000);
+            c.setConnectTimeout(Math.min(3000, readTimeout));
             c.setReadTimeout(readTimeout);
             c.setRequestMethod(method);
             c.setRequestProperty("Authorization", "Bearer " + secret);
@@ -124,9 +124,13 @@ public final class Clash {
 
     /** Delay of one outbound (e.g. "direct") to the given URL, -1 on failure. */
     public int proxyDelay(String tag, String url, int timeoutMs) throws Exception {
+        return proxyDelay(tag, url, timeoutMs, timeoutMs + 4000);
+    }
+
+    int proxyDelay(String tag, String url, int timeoutMs, int readTimeout) throws Exception {
         String path = "/proxies/" + enc(tag) + "/delay?url=" + enc(url) + "&timeout=" + timeoutMs;
         try {
-            return new JSONObject(call("GET", path, null, timeoutMs + 4000)).optInt("delay", -1);
+            return new JSONObject(call("GET", path, null, readTimeout)).optInt("delay", -1);
         } catch (Exception e) {
             if (e.getMessage() != null && e.getMessage().startsWith("HTTP 5")) return -1;
             throw e;

@@ -36,6 +36,7 @@ func (c *Core) clearFrozen() {
 }
 
 func (c *Core) resetProbesLocked() {
+	c.lastNetwork = ""
 	c.frozen, c.loadFails, c.lastLoad, c.lastLoadTag = nil, 0, time.Time{}, ""
 }
 
@@ -44,24 +45,30 @@ func (c *Core) resetProbesLocked() {
 // failures in a row the server is left out for a while and traffic moves to the best server that passes the
 // same check.
 func (c *Core) maybeLoadCheck(g int, tag string) {
+	network := networkID()
 	c.mu.Lock()
+	if c.lastNetwork != network && c.gen == g {
+		c.resetProbesLocked()
+		c.lastNetwork = network
+	}
+	group, delay := c.activeGroup, c.ping
+	key := c.byTag[tag].qualityKey(network, group)
 	port := c.speedPort
 	ok := c.gen == g && c.state == StOn && !c.loadBusy && !c.speedBusy && port > 0 &&
-		(tag != c.lastLoadTag || c.loadFails > 0 || time.Since(c.lastLoad) > loadEvery)
+		(tag != c.lastLoadTag || c.loadFails > 0 || time.Since(c.lastLoad) > c.quality.interval(key, time.Now()))
 	if ok {
 		if tag != c.lastLoadTag {
 			c.loadFails = 0
 		}
 		c.loadBusy, c.lastLoad, c.lastLoadTag = true, time.Now(), tag
 	}
-	group := c.activeGroup
 	c.mu.Unlock()
 	if ok {
-		go c.loadCheck(g, port, group, tag)
+		go c.loadCheck(g, port, group, tag, network, delay)
 	}
 }
 
-func (c *Core) loadCheck(g, port int, group, tag string) {
+func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
 	defer func() {
 		c.mu.Lock()
 		c.loadBusy = false
@@ -75,11 +82,15 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 	// urltest can return to a stalled server because it still answers pings.
 	if !c.frozenNow()[tag] {
 		loaded := LoadOK(port, tag, cl.secret)
+		if network != networkID() {
+			return
+		}
 		c.mu.Lock()
 		if c.gen != g || c.clash != cl || c.lastLoadTag != tag || c.state != StOn {
 			c.mu.Unlock()
 			return
 		}
+		c.quality.record(c.byTag[tag].qualityKey(network, group), loaded, delay, time.Now())
 		if loaded {
 			c.loadFails = 0
 			c.mu.Unlock()
@@ -103,6 +114,9 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 			return
 		}
 		passed := LoadOK(port, t, cl.secret)
+		if network != networkID() {
+			return
+		}
 		c.mu.Lock()
 		valid := c.gen == g && c.clash == cl && c.lastLoadTag == tag && c.state == StOn
 		c.mu.Unlock()
@@ -137,6 +151,7 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 	c.autoTag, c.deadCount = best, 0
 	// Do not download the same file again on the next watchdog tick.
 	c.lastLoadTag, c.lastLoad, c.loadFails = best, time.Now(), 0
+	c.quality.record(c.byTag[best].qualityKey(network, group), true, 0, c.lastLoad)
 	c.mu.Unlock()
 	cl.CloseAll() // connections stuck on the stalled server: reopen through the new one
 	c.refreshStatus()

@@ -23,8 +23,10 @@ var LoadURL = "https://speed.cloudflare.com/__down?bytes=131072"
 
 var fallbackLoadURL = "https://code.jquery.com/jquery-3.7.1.js"
 
-// testBytes counts what the speed and load checks downloaded, so the traffic shown to the user leaves it out.
-var testBytes atomic.Int64
+// Keep the probes separate, excluding both from the user traffic total.
+var speedBytes, loadBytes atomic.Int64
+
+func testBytes() int64 { return speedBytes.Load() + loadBytes.Load() }
 
 // QuickURL is the quick round's smaller file.
 var QuickURL = "https://speed.cloudflare.com/__down?bytes=1000000"
@@ -51,7 +53,7 @@ func MeasureSpeed(port int, tag, secret string) float64 {
 }
 
 func measure(u string, window time.Duration, port int, tag, secret string) float64 {
-	_, n, el := download(u, window, port, tag, secret)
+	_, n, el := download(u, window, port, tag, secret, &speedBytes)
 	if n < 64*1024 || el <= 0 {
 		return 0
 	}
@@ -114,18 +116,18 @@ func finalists(quick map[string]float64, cur string) []string {
 
 // LoadOK: the load check file comes through one server in full.
 func LoadOK(port int, tag, secret string) bool {
-	all, _, _ := download(LoadURL, loadWindow, port, tag, secret)
+	all, _, _ := download(LoadURL, loadWindow, port, tag, secret, &loadBytes)
 	if all >= loadMin {
 		return true
 	}
-	all, _, _ = download(fallbackLoadURL, loadWindow, port, tag, secret)
+	all, _, _ = download(fallbackLoadURL, loadWindow, port, tag, secret, &loadBytes)
 	return all >= loadMin
 }
 
 // The first return value is zero for incomplete responses. Partial bytes still count for throughput.
 // download reads u through one server for up to window after the first data and returns all bytes,
 // the bytes after the first chunk and the seconds since the first chunk.
-func download(u string, window time.Duration, port int, tag, secret string) (int64, int64, float64) {
+func download(u string, window time.Duration, port int, tag, secret string, counter *atomic.Int64) (int64, int64, float64) {
 	pu := &url.URL{Scheme: "http", User: url.UserPassword(tag, secret), Host: "127.0.0.1:" + strconv.Itoa(port)}
 	tr := &http.Transport{Proxy: http.ProxyURL(pu), DisableKeepAlives: true,
 		TLSHandshakeTimeout: 6 * time.Second, ResponseHeaderTimeout: 6 * time.Second}
@@ -151,7 +153,7 @@ func download(u string, window time.Duration, port int, tag, secret string) (int
 	for {
 		k, err := resp.Body.Read(buf)
 		if k > 0 {
-			testBytes.Add(int64(k))
+			counter.Add(int64(k))
 			all += int64(k)
 			if start.IsZero() {
 				start = time.Now()
@@ -284,6 +286,7 @@ func (c *Core) speedCheck(g int) {
 	if cl == nil || c.pinnedTag() != "" {
 		return
 	}
+	network := networkID()
 	cur := cl.Now(group)
 	skip := c.frozenNow()
 	if skip[cur] {
@@ -321,6 +324,20 @@ func (c *Core) speedCheck(g int) {
 		speeds[t] = MeasureSpeed(port, t, cl.secret)
 		c.log.Add(fmt.Sprintf("Скорость: %s — %s", c.nameOf(t), mbit(speeds[t])))
 	}
+	if network != networkID() {
+		return
+	}
+	c.mu.Lock()
+	if c.gen != g || c.clash != cl {
+		c.mu.Unlock()
+		return
+	}
+	for tag, v := range speeds {
+		if s := c.quality.sample(c.byTag[tag].qualityKey(network, group), time.Now(), true); s != nil {
+			s.mbps = v
+		}
+	}
+	c.mu.Unlock()
 	best := fasterPick(speeds, cur)
 	if best == "" {
 		return

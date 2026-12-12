@@ -20,7 +20,7 @@ type Clash struct {
 }
 
 func NewClash(port int, secret string) *Clash {
-	return &Clash{base: "http://127.0.0.1:" + strconv.Itoa(port), secret: secret, testAt: testBytes.Load(),
+	return &Clash{base: "http://127.0.0.1:" + strconv.Itoa(port), secret: secret, testAt: testBytes(),
 		hc: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}}
 }
 
@@ -114,8 +114,12 @@ func (c *Clash) LastDelay(tag string) int {
 
 // Delay measures one outbound now, -1 on failure.
 func (c *Clash) Delay(tag string, timeoutMs int) int {
+	return c.delay(tag, timeoutMs, time.Duration(timeoutMs+4000)*time.Millisecond)
+}
+
+func (c *Clash) delay(tag string, timeoutMs int, deadline time.Duration) int {
 	path := "/proxies/" + esc(tag) + "/delay?url=" + url.QueryEscape(TestURL) + "&timeout=" + strconv.Itoa(timeoutMs)
-	b, err := c.call("GET", path, nil, time.Duration(timeoutMs+4000)*time.Millisecond)
+	b, err := c.call("GET", path, nil, deadline)
 	if err != nil {
 		return -1
 	}
@@ -233,7 +237,7 @@ func (c *Clash) Totals() (down, up int64, ok bool) {
 	if json.Unmarshal(b, &r) != nil {
 		return 0, 0, false
 	}
-	return max(0, r.Down-(testBytes.Load()-c.testAt)), r.Up, true
+	return max(0, r.Down-(testBytes()-c.testAt)), r.Up, true
 }
 
 func (c *Clash) CloseAll() { _, _ = c.call("DELETE", "/connections", nil, 4*time.Second) }

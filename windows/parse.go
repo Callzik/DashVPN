@@ -19,6 +19,7 @@ const (
 
 // Server is one server from a subscription, already converted to a sing-box outbound.
 type Server struct {
+	fingerprint        string
 	RawName            string
 	Profile, ProfileID string
 	Name               string
