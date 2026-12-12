@@ -267,7 +267,7 @@ func mbit(v float64) string {
 func (c *Core) speedCheck(g int) {
 	c.mu.Lock()
 	port := c.speedPort
-	ok := c.gen == g && c.state == StOn && !c.switching && !c.speedBusy && !c.loadBusy && c.autoTag == "" &&
+	ok := c.gen == g && c.state == StOn && c.recovery.canOptimize(time.Now()) && !c.switching && !c.speedBusy && !c.loadBusy && c.autoTag == "" &&
 		port > 0 && time.Since(c.lastSpeed) > speedEvery
 	if ok {
 		c.speedBusy, c.lastSpeed = true, time.Now()
@@ -343,7 +343,7 @@ func (c *Core) speedCheck(g int) {
 		return
 	}
 	c.mu.Lock()
-	still := c.gen == g && c.state == StOn && !c.switching && c.autoTag == "" && c.activeGroup == group
+	still := c.gen == g && c.state == StOn && c.recovery.canOptimize(time.Now()) && !c.switching && c.autoTag == "" && c.activeGroup == group
 	c.mu.Unlock()
 	if !still || c.pinnedTag() != "" || cl.Now(group) != cur {
 		return
@@ -352,7 +352,7 @@ func (c *Core) speedCheck(g int) {
 		return
 	}
 	c.mu.Lock()
-	c.autoTag, c.deadCount = best, 0
+	c.autoTag, c.recovery.misses = best, 0
 	c.mu.Unlock()
 	c.refreshStatus()
 	c.showBanner(fmt.Sprintf("Выбран более быстрый сервер: %s · %s", c.nameOf(best), mbit(speeds[best])), 1)

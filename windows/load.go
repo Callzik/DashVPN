@@ -36,7 +36,10 @@ func (c *Core) clearFrozen() {
 }
 
 func (c *Core) resetProbesLocked() {
-	c.lastNetwork = ""
+	c.lastNetwork = networkID()
+	c.recovery = recoveryPolicy{}
+	c.pings = map[string]int{}
+	c.lastFasterCheck = time.Time{}
 	c.frozen, c.loadFails, c.lastLoad, c.lastLoadTag = nil, 0, time.Time{}, ""
 }
 
@@ -137,7 +140,7 @@ func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
 	if inUse == "" {
 		inUse = cl.Now(group)
 	}
-	if !still || c.pinnedTag() != "" || inUse != tag {
+	if !still || network != networkID() || c.pinnedTag() != "" || inUse != tag {
 		return
 	}
 	if best == "" {
@@ -148,7 +151,7 @@ func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
 		return
 	}
 	c.mu.Lock()
-	c.autoTag, c.deadCount = best, 0
+	c.autoTag, c.recovery.misses = best, 0
 	// Do not download the same file again on the next watchdog tick.
 	c.lastLoadTag, c.lastLoad, c.loadFails = best, time.Now(), 0
 	c.quality.record(c.byTag[best].qualityKey(network, group), true, 0, c.lastLoad)
