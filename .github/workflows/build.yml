@@ -150,3 +150,27 @@ jobs:
           name: ${{ env.ZIP_NAME }}
           path: out/${{ env.ZIP_NAME }}.zip
           if-no-files-found: error
+
+  beta:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/beta' && startsWith(github.event.head_commit.message, 'Publish beta ')
+    needs: [android, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Load pinned versions
+        run: grep -E '^[A-Z0-9_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Publish signed beta without changing main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DASH_KS_PASS: ${{ secrets.DASH_KS_PASS }}
+        run: scripts/publish-beta.sh
