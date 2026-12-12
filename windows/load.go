@@ -31,8 +31,12 @@ func (c *Core) freeze(tag string) {
 
 func (c *Core) clearFrozen() {
 	c.mu.Lock()
-	c.frozen, c.loadFails, c.lastLoad = nil, 0, time.Time{}
+	c.resetProbesLocked()
 	c.mu.Unlock()
+}
+
+func (c *Core) resetProbesLocked() {
+	c.frozen, c.loadFails, c.lastLoad, c.lastLoadTag = nil, 0, time.Time{}, ""
 }
 
 // maybeLoadCheck is called by the watchdog after the server in use answered (a manual pin is left alone).
@@ -45,6 +49,9 @@ func (c *Core) maybeLoadCheck(g int, tag string) {
 	ok := c.gen == g && c.state == StOn && !c.loadBusy && !c.speedBusy && port > 0 &&
 		(tag != c.lastLoadTag || c.loadFails > 0 || time.Since(c.lastLoad) > loadEvery)
 	if ok {
+		if tag != c.lastLoadTag {
+			c.loadFails = 0
+		}
 		c.loadBusy, c.lastLoad, c.lastLoadTag = true, time.Now(), tag
 	}
 	group := c.activeGroup
@@ -64,34 +71,45 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 	if cl == nil {
 		return
 	}
-	if LoadOK(port, tag, cl.secret) {
-		c.mu.Lock()
-		c.loadFails = 0
-		c.mu.Unlock()
-		return
-	}
-	if !c.current(g) {
-		return
-	}
-	c.mu.Lock()
-	c.loadFails++
-	fails := c.loadFails
-	if fails >= 2 {
-		c.loadFails = 0
-	}
-	c.mu.Unlock()
 	name := c.nameOf(tag)
-	c.log.Add(fmt.Sprintf("Сервер %s отвечает, но обе проверки загрузки не прошли (%d)", name, fails))
-	if fails < 2 {
-		return
+	// urltest can return to a stalled server because it still answers pings.
+	if !c.frozenNow()[tag] {
+		loaded := LoadOK(port, tag, cl.secret)
+		c.mu.Lock()
+		if c.gen != g || c.clash != cl || c.lastLoadTag != tag || c.state != StOn {
+			c.mu.Unlock()
+			return
+		}
+		if loaded {
+			c.loadFails = 0
+			c.mu.Unlock()
+			return
+		}
+		c.loadFails++
+		fails := c.loadFails
+		if fails >= 2 {
+			c.loadFails = 0
+		}
+		c.mu.Unlock()
+		c.log.Add(fmt.Sprintf("Сервер %s отвечает, но обе проверки загрузки не прошли (%d)", name, fails))
+		if fails < 2 {
+			return
+		}
+		c.freeze(tag)
 	}
-	c.freeze(tag)
 	best := ""
 	for _, t := range spares(cl.Members(group), cl.Delays(), c.frozenNow()) {
 		if !c.current(g) {
 			return
 		}
-		if LoadOK(port, t, cl.secret) {
+		passed := LoadOK(port, t, cl.secret)
+		c.mu.Lock()
+		valid := c.gen == g && c.clash == cl && c.lastLoadTag == tag && c.state == StOn
+		c.mu.Unlock()
+		if !valid {
+			return
+		}
+		if passed {
 			best = t
 			break
 		}
@@ -100,7 +118,7 @@ func (c *Core) loadCheck(g, port int, group, tag string) {
 	}
 	c.mu.Lock()
 	inUse := c.autoTag
-	still := c.gen == g && c.state == StOn && !c.switching && c.activeGroup == group
+	still := c.gen == g && c.clash == cl && c.lastLoadTag == tag && c.state == StOn && !c.switching && c.activeGroup == group
 	c.mu.Unlock()
 	if inUse == "" {
 		inUse = cl.Now(group)

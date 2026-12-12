@@ -175,6 +175,11 @@ public final class Speed {
             InputStream in = s.getInputStream();
             String h = head(in);
             if (!h.startsWith("HTTP/1.1 200") && !h.startsWith("HTTP/1.0 200")) return new double[3];
+            String encoding = Fetch.header(h, "transfer-encoding");
+            String length = Fetch.header(h, "content-length");
+            boolean chunked = "chunked".equalsIgnoreCase(encoding);
+            long expected = chunked || length == null ? -1 : Long.parseLong(length);
+            if (chunked) in = new Fetch.Chunked(in);
             // the clock starts at the first data, so the server's ping does not count against its speed
             byte[] buf = new byte[32 * 1024];
             long start = 0, n = 0, all = 0;
@@ -184,9 +189,14 @@ public final class Speed {
                 spent.addAndGet(k);
                 if (start == 0) start = System.nanoTime();
                 else n += k;
-                if ((System.nanoTime() - start) / 1000000 > windowMs) break;
+                if ((System.nanoTime() - start) / 1000000 > windowMs) {
+                    all = 0; // keep the throughput sample, but fail the load check
+                    break;
+                }
+                if (expected >= 0 && all >= expected) break;
             }
             if (start == 0) return new double[3];
+            if (expected >= 0 && all != expected) all = 0;
             return new double[] {all, n, (System.nanoTime() - start) / 1e9};
         } finally {
             try {

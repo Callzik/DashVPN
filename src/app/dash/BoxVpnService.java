@@ -525,12 +525,13 @@ public class BoxVpnService extends VpnService {
                         if (title[0] != null && !title[0].isEmpty()) prefs.subName(url, title[0]);
                         prefs.subInfo(url, title[1] == null ? "" : title[1]);
                         e.name = Subs.label(prefs, url);
-                        boolean stub = stubReason(SubParser.parse(body, new ArrayList<String>())) != null;
+                        List<Server> parsed = SubParser.parse(body, new ArrayList<String>());
+                        e.stale = parsed.isEmpty() || stubReason(parsed) != null;
                         String cache = prefs.subCache(url);
-                        if (stub && !cache.isEmpty()) {
-                            AppState.log(e.name + ": вместо серверов заглушка, используется сохранённая копия");
+                        if (e.stale && !cache.isEmpty()) {
+                            AppState.log(e.name + ": нет доступных серверов, используется сохранённая копия");
                             body = cache;
-                        } else if (!stub) {
+                        } else if (!e.stale) {
                             prefs.subCache(url, body);
                             AppState.log(e.name + ": подписка загружена");
                         }
@@ -619,6 +620,8 @@ public class BoxVpnService extends VpnService {
 
         String secret = randomHex(16);
         clash = new Clash(secret);
+        // A new subscription order can assign the same tag to a different server.
+        resetProbes();
         autoTag = null;
         ConfigBuilder.Options opt = new ConfigBuilder.Options();
         opt.ruDirect = prefs.ruDirect();
@@ -785,7 +788,7 @@ public class BoxVpnService extends VpnService {
     private volatile boolean loadBusy;
     private volatile int loadFails;
     private volatile long lastLoad;
-    private String lastLoadTag = "";
+    private volatile String lastLoadTag = "";
 
     /** Servers that failed the load check recently. */
     private Set<String> frozenNow() {
@@ -807,6 +810,7 @@ public class BoxVpnService extends VpnService {
         if (loadBusy || speedBusy) return;
         long now = System.currentTimeMillis();
         if (tag.equals(lastLoadTag) && loadFails == 0 && now - lastLoad < LOAD_EVERY_MS) return;
+        if (!tag.equals(lastLoadTag)) loadFails = 0;
         lastLoad = now;
         lastLoadTag = tag;
         loadBusy = true;
@@ -826,20 +830,26 @@ public class BoxVpnService extends VpnService {
     }
 
     private void loadCheck(final Clash c, final String group, final String tag) throws Exception {
-        if (Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret())) {
-            loadFails = 0;
-            return;
-        }
-        if (!running || c != clash) return;
         final String name = nameOf(tag);
-        AppState.log("Сервер " + name + " отвечает, но обе проверки загрузки не прошли (" + (loadFails + 1) + ")");
-        if (++loadFails < 2) return;
-        loadFails = 0;
-        frozen.put(tag, System.currentTimeMillis() + FROZEN_MS);
+        // urltest can return to a stalled server because it still answers pings.
+        if (!frozenNow().contains(tag)) {
+            boolean loaded = Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret());
+            if (!running || c != clash || !tag.equals(lastLoadTag)) return;
+            if (loaded) {
+                loadFails = 0;
+                return;
+            }
+            AppState.log("Сервер " + name + " отвечает, но обе проверки загрузки не прошли (" + (loadFails + 1) + ")");
+            if (++loadFails < 2) return;
+            loadFails = 0;
+            frozen.put(tag, System.currentTimeMillis() + FROZEN_MS);
+        }
         String pick = null;
         for (String t : Speed.spares(c.members(group), c.delays(), frozenNow())) {
             if (!running || c != clash) return;
-            if (Speed.loads(ConfigBuilder.SPEED_PORT, t, c.secret())) {
+            boolean passed = Speed.loads(ConfigBuilder.SPEED_PORT, t, c.secret());
+            if (!running || c != clash || !tag.equals(lastLoadTag)) return;
+            if (passed) {
                 pick = t;
                 break;
             }
@@ -862,7 +872,7 @@ public class BoxVpnService extends VpnService {
         if (!running || c != clash || AppState.vpn != AppState.ON || AppState.switching
                 || !group.equals(activeGroup) || pinnedTag() != null) return;
         String inUse = autoTag != null ? autoTag : c.now(group);
-        if (!tag.equals(inUse)) return;
+        if (!tag.equals(inUse) || !tag.equals(lastLoadTag)) return;
         if (best == null) {
             AppState.banner("Сервер " + name + " почти не пропускает трафик, замены не нашлось", 2);
             return;
@@ -958,13 +968,15 @@ public class BoxVpnService extends VpnService {
      * watchdog and network changes are not held up.
      */
     private void speedCheck() throws Exception {
-        if (!running || clash == null || AppState.vpn != AppState.ON || AppState.switching || speedBusy
+        if (!running || clash == null || AppState.vpn != AppState.ON || AppState.switching || speedBusy || loadBusy
                 || autoTag != null || System.currentTimeMillis() - lastSpeed < SPEED_EVERY_MS) return;
         if (pinnedTag() != null) return;
         final Clash c = clash;
         final String group = activeGroup;
         final String cur = c.now(group);
-        final List<String> picks = Speed.picks(c.members(group), c.delays(), cur, frozenNow());
+        Set<String> skip = frozenNow();
+        if (skip.contains(cur)) return;
+        final List<String> picks = Speed.picks(c.members(group), c.delays(), cur, skip);
         if (picks.size() < 2) return;
         speedBusy = true;
         lastSpeed = System.currentTimeMillis();
@@ -1969,6 +1981,13 @@ public class BoxVpnService extends VpnService {
         allCb = null;
     }
 
+    private void resetProbes() {
+        frozen.clear();
+        loadFails = 0;
+        lastLoad = 0;
+        lastLoadTag = "";
+    }
+
     private void onNetworkChanged() {
         if (!running) return;
         String before = AppState.net;
@@ -1978,9 +1997,7 @@ public class BoxVpnService extends VpnService {
         boolean changed = !AppState.net.equals(before) || (underlying == null) != (beforeNet == null)
                 || (underlying != null && !underlying.equals(beforeNet));
         if (changed) {
-            frozen.clear(); // another network may not stall the same servers
-            loadFails = 0;
-            lastLoad = 0;
+            resetProbes();
             AppState.log("Сеть: " + netName());
             AppState.changed();
             if (AppState.vpn == AppState.ON || AppState.vpn == AppState.WAITING) scheduleReevaluate("net", 1500);

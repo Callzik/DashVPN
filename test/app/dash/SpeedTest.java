@@ -54,10 +54,11 @@ public final class SpeedTest {
         com.sun.net.httpserver.HttpServer proxy = com.sun.net.httpserver.HttpServer.create(
                 new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         proxy.createContext("/", exchange -> {
-            int size = exchange.getRequestURI().getPath().equals("/ok") ? 131072 : 1024;
-            exchange.sendResponseHeaders(200, size);
+            String path = exchange.getRequestURI().getPath();
+            int size = path.equals("/short") ? 1024 : 131072;
+            exchange.sendResponseHeaders(200, path.equals("/chunked") ? 0 : size);
             try (java.io.OutputStream out = exchange.getResponseBody()) {
-                out.write(new byte[size]);
+                out.write(new byte[path.equals("/cut") ? 110 * 1024 : size]);
             }
         });
         String primary = Speed.loadUrl, secondary = Speed.fallbackLoadUrl;
@@ -69,6 +70,10 @@ public final class SpeedTest {
             check(Speed.loads(port, "server", "test"), "secondary endpoint rescues healthy server");
             Speed.fallbackLoadUrl = "http://secondary.test/short";
             check(!Speed.loads(port, "server", "test"), "both short responses fail");
+            Speed.loadUrl = "http://primary.test/cut";
+            check(!Speed.loads(port, "server", "test"), "truncated response above threshold fails");
+            Speed.loadUrl = "http://primary.test/chunked";
+            check(Speed.loads(port, "server", "test"), "complete chunked response passes");
         } finally {
             Speed.loadUrl = primary;
             Speed.fallbackLoadUrl = secondary;

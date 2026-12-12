@@ -426,16 +426,18 @@ func (c *Core) loadSubs(urls []string) []SubEntry {
 				return
 			}
 			var w []string
-			if stubReason(ParseSub(body, &w)) != "" {
+			parsed := ParseSub(body, &w)
+			stale := len(parsed) == 0 || stubReason(parsed) != ""
+			if stale {
 				if cache != "" {
-					c.log.Add(name + ": вместо серверов заглушка, используется сохранённая копия")
+					c.log.Add(name + ": нет доступных серверов, используется сохранённая копия")
 					body = cache
 				}
 			} else {
 				c.prefs.SetCache(u, body)
 				c.log.Add(name + ": подписка загружена")
 			}
-			res[i] = &SubEntry{URL: u, Name: name, Body: body}
+			res[i] = &SubEntry{URL: u, Name: name, Body: body, Stale: stale}
 		}(i, u)
 	}
 	wg.Wait()
@@ -695,6 +697,8 @@ func (c *Core) startSingBox(g int, servers []*Server, group string, idx int) (ok
 	clash := NewClash(port, secret)
 	c.mu.Lock()
 	c.sbProc, c.clash, c.speedPort, c.autoTag = p.cmd, clash, speedPort, ""
+	// Subscription order may have changed, so srvN can now identify a different server.
+	c.resetProbesLocked()
 	c.mu.Unlock()
 	deadline := time.Now().Add(25 * time.Second)
 	for !clash.Alive() {

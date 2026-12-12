@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -121,6 +122,7 @@ func LoadOK(port int, tag, secret string) bool {
 	return all >= loadMin
 }
 
+// The first return value is zero for incomplete responses. Partial bytes still count for throughput.
 // download reads u through one server for up to window after the first data and returns all bytes,
 // the bytes after the first chunk and the seconds since the first chunk.
 func download(u string, window time.Duration, port int, tag, secret string) (int64, int64, float64) {
@@ -157,7 +159,14 @@ func download(u string, window time.Duration, port int, tag, secret string) (int
 				n += int64(k)
 			}
 		}
-		if err != nil || !start.IsZero() && time.Since(start) > window {
+		if !start.IsZero() && time.Since(start) > window {
+			all = 0
+			break
+		}
+		if err != nil {
+			if err != io.EOF || (resp.ContentLength >= 0 && all != resp.ContentLength) {
+				all = 0
+			}
 			break
 		}
 	}
@@ -256,7 +265,7 @@ func mbit(v float64) string {
 func (c *Core) speedCheck(g int) {
 	c.mu.Lock()
 	port := c.speedPort
-	ok := c.gen == g && c.state == StOn && !c.switching && !c.speedBusy && c.autoTag == "" &&
+	ok := c.gen == g && c.state == StOn && !c.switching && !c.speedBusy && !c.loadBusy && c.autoTag == "" &&
 		port > 0 && time.Since(c.lastSpeed) > speedEvery
 	if ok {
 		c.speedBusy, c.lastSpeed = true, time.Now()
@@ -276,7 +285,11 @@ func (c *Core) speedCheck(g int) {
 		return
 	}
 	cur := cl.Now(group)
-	picks := speedPicks(cl.Members(group), cl.Delays(), cur, c.frozenNow())
+	skip := c.frozenNow()
+	if skip[cur] {
+		return
+	}
+	picks := speedPicks(cl.Members(group), cl.Delays(), cur, skip)
 	if len(picks) < 2 {
 		return
 	}
