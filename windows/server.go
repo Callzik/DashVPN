@@ -72,7 +72,11 @@ func (a *API) handler() http.Handler {
 		writeJSON(w, true)
 	})
 	api("/api/update/install", func(w http.ResponseWriter, r *http.Request) { a.upd.Install(); writeJSON(w, true) })
-	api("/api/update/check", func(w http.ResponseWriter, r *http.Request) { a.upd.Check(); writeJSON(w, a.upd.View()) })
+	api("/api/update/check", func(w http.ResponseWriter, r *http.Request) {
+		beta, _ := body(r)["beta"].(bool)
+		a.upd.Check(beta)
+		writeJSON(w, a.upd.View())
+	})
 	api("/api/apps", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"bypass": a.prefs.Get().BypassApps, "running": runningApps()})
 	})

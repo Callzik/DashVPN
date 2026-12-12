@@ -106,8 +106,6 @@ h1{font-size:21px;font-weight:700;flex:1}
 pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#2A2737;color:var(--fg);padding:9px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
-.upd{display:flex;align-items:center;gap:10px;background:var(--accent-tint);color:#D9D3FF;border-radius:16px;padding:10px 10px 10px 16px;margin-bottom:10px;font-size:14px}
-.ubtn{background:var(--accent);color:var(--accent-ink);border-radius:12px;padding:7px 14px;font-weight:700;font-size:14px}
 .chk{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:none;font-size:14px;font-weight:700;color:var(--accent-ink)}
 .chk.on{background:var(--accent);border-color:var(--accent)}
 .menu{position:fixed;background:var(--surface2);border:1px solid var(--line2);border-radius:12px;padding:4px;display:none;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.4)}
@@ -197,7 +195,7 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
     <div class="err" id="err"></div>
   </div>
   <div id="bannerbox"></div>
-  <div class="upd" id="upd" style="display:none"><span class="grow" id="updtext"></span><button class="ubtn" id="updbtn" onclick="api('/api/update/install').then(poll)">Обновить</button></div>
+
   <div class="card scard clickable row" onclick="show('servers')">
     <div class="flag" id="srvflag"></div>
     <div class="grow"><div class="b ell" id="srvname" style="font-size:16px">Авто</div><div class="m ell" id="srvsub"></div></div>
@@ -268,8 +266,10 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 
     <div class="page" data-page="update">
       <div class="card">
-        <div class="row"><div class="grow"><div class="b" id="ver3">Dash</div><div class="m" id="updstate">Обновления проверяются сами</div></div>
-          <button class="secondary" id="updbtn2" onclick="updAction()">Проверить</button></div>
+        <div class="row"><div class="grow"><div class="b" id="ver3">Dash</div><div class="m" id="updstate">Обновления проверяются вручную</div></div>
+        </div>
+        <div class="row"><button class="secondary grow" id="updbtn2" onclick="updAction()">Проверить бета-версию</button></div>
+        <div class="row"><button class="secondary grow" id="otherChannel" onclick="checkUpd(!UPD.beta)">Проверить стабильную версию</button></div>
       </div>
           </div>
 
@@ -355,12 +355,8 @@ async function poll(){
   let R;try{R=await api('/api/state')}catch(e){return}
   S=R.s;const U=R.update||{};
   showNews(R.news);
-  const ub=$('upd');ub.style.display=U.version?'':'none';
-  if(U.version){$('updtext').textContent=U.progress===101?'Установка '+U.version+'…':U.progress>=0?'Загрузка '+U.version+' · '+U.progress+'%':U.error||('Доступна версия '+U.version);
-    $('updbtn').style.display=U.progress>=0?'none':'';$('updbtn').textContent=U.error?'Ещё раз':'Обновить'}
   $('ver2').textContent='версия '+S.version;$('ver3').textContent='Dash '+S.version;
-  UPD=U;$('updstate').textContent=U.version?(U.progress===101?'Установка…':U.progress>=0?'Загрузка · '+U.progress+'%':U.error||'Доступна версия '+U.version):'Установлена последняя версия';
-  $('updbtn2').textContent=U.version&&U.progress<0?'Обновить':'Проверить';$('updbtn2').style.opacity=U.progress>=0?.5:1;
+  renderUpdate(U);
   if(!S.hasSubs && view!=='onb'){show('onb');return}
   if(S.hasSubs && view==='onb'){show('main')}
   const st=S.state;
@@ -521,7 +517,7 @@ const PAGES={
   route:{t:'Маршрутизация',c:'#5AA9FF',k:'российские сайты ру рф напрямую заблокированные обход маршруты'},
   apps:{t:'Приложения без VPN',c:'#FF9F6B',k:'исключения программы игры exe напрямую мимо vpn split'},
   sites:{t:'Сайты без VPN',c:'#6FC3FF',k:'сайты домены адреса исключения напрямую мимо vpn ссылка youtube ip'},
-  update:{t:'Обновление',c:'#6BD68A',k:'версия обновить установить загрузка подпись'},
+  update:{t:'Обновление',c:'#6BD68A',k:'версия обновить установить загрузка подпись бета beta'},
   log:{t:'Журнал',c:'#F0716B',k:'лог журнал ошибки диагностика скопировать поддержка'}};
 const GROUPS=[['Подключение',['start','route','apps','sites']],['О приложении',['update','log']]];
 let SET={},query='',page='',lastMenu='';
@@ -726,9 +722,22 @@ async function previewSites(){
 }
 async function pasteSites(){try{const t=await navigator.clipboard.readText();if(t&&t.trim()){$('siteinput').value=t.replace(/\s+/g,' ');await previewSites()}else toast('Буфер обмена пуст')}catch(e){$('siteinput').focus();toast('Нажмите Ctrl+V')}}
 async function leaveSites(){if(sitesChanged){await api('/api/sites/set',{list:SITES.map(s=>s.site)});if(S.state!=='off')toast('Переподключение для применения');}sitesChanged=false;show('settings')}
-let UPD={};
-function updAction(){if(UPD.progress>=0)return;if(UPD.version)api('/api/update/install').then(poll);else checkUpd()}
-async function checkUpd(){toast('Проверка…');const r=await api('/api/update/check');toast(r.version?'Доступна версия '+r.version:'Установлена последняя версия');poll()}
+let UPD={beta:true,progress:-1};
+function renderUpdate(u){
+  UPD=u;
+  const busy=u.checking||u.progress>=0;
+  const beta='Проверить бета-версию',stable='Проверить стабильную версию';
+  $('updstate').textContent=u.checking?'Проверка…':u.progress===101?'Установка…':u.progress>=0?'Загрузка · '+u.progress+'%':u.error||
+    (u.version?'Доступна версия '+u.version:u.checked?(u.beta?'Бета':'Стабильная версия')+' · Нет новых версий':'Обновления проверяются вручную');
+  $('updbtn2').textContent=u.version?'Установить '+u.version:u.beta?beta:stable;
+  $('otherChannel').textContent=u.beta?stable:beta;
+  $('updbtn2').disabled=$('otherChannel').disabled=busy;
+}
+async function updAction(){
+  if(UPD.checking||UPD.progress>=0)return;
+  if(UPD.version){await api('/api/update/install');poll()}else checkUpd(UPD.beta)
+}
+async function checkUpd(beta){renderUpdate(await api('/api/update/check',{beta}))}
 show('main');poll();setInterval(poll,1000);
 setInterval(()=>{if(view==='spage'&&page==='log')api('/api/log').then(r=>$('log').textContent=r.text||'Пока пусто')},3000);
 </script>
