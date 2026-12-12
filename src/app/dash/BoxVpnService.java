@@ -745,7 +745,7 @@ public class BoxVpnService extends VpnService {
         String tag = clash.now(group);
         if (tag.isEmpty()) return;
         int generation = probeGeneration;
-        int d = clash.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
+        int d = checkedDelay(clash, tag, 5000);
         if (!running || generation != probeGeneration) return;
         if (d > 0) {
             recovery.answered();
@@ -1135,7 +1135,7 @@ public class BoxVpnService extends VpnService {
     /** The speed check's server stopped answering: back to the group's choice. */
     private void watchAuto(String group, String tag) throws Exception {
         int generation = probeGeneration;
-        int d = clash.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
+        int d = checkedDelay(clash, tag, 5000);
         if (!running || generation != probeGeneration) return;
         if (d > 0) {
             recovery.answered();
@@ -1165,7 +1165,7 @@ public class BoxVpnService extends VpnService {
 
     private void watchPinned(String tag) throws Exception {
         int generation = probeGeneration;
-        int d = clash.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
+        int d = checkedDelay(clash, tag, 5000);
         if (!running || generation != probeGeneration) return;
         if (d > 0) {
             recovery.answered();
@@ -1332,7 +1332,7 @@ public class BoxVpnService extends VpnService {
                     String tag = pinnedTag();
                     if (tag == null) tag = autoTag;
                     if (tag == null) tag = c.now(activeGroup);
-                    int d = tag.isEmpty() ? -1 : c.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
+                    int d = tag.isEmpty() ? -1 : checkedDelay(c, tag, 5000);
                     if (!running || generation != probeGeneration || clash != c) return;
                     AppState.ping = d > 0 ? d : -1;
                     if (!tag.isEmpty()) AppState.pings.put(tag, d > 0 ? d : -1);
@@ -1487,6 +1487,12 @@ public class BoxVpnService extends VpnService {
         Map<String, Integer> res = initial ? quickTest(group) : clash.testGroup(group, 5000);
         AppState.log("Пинг (" + groupLabel(group) + "): отвечают " + res.size() + " из " + countGroup(group));
         String use = group;
+        // Limit extra probes to the current member, even for large subscriptions.
+        if (res.isEmpty() && running && generation == probeGeneration) {
+            String tag = clash.now(group);
+            int delay = fallbackDelay(clash, tag, generation);
+            if (delay > 0) res = java.util.Collections.singletonMap(tag, delay);
+        }
         if (res.isEmpty()) {
             String alt = other(group);
             if (alt != null) {
@@ -1603,7 +1609,7 @@ public class BoxVpnService extends VpnService {
         String manual = pinnedTag();
         if (manual != null) {
             if (AppState.vpn == AppState.WAITING) {
-                int delay = clash.proxyDelay(manual, ConfigBuilder.TEST_URL, 3000);
+                int delay = checkedDelay(clash, manual, 3000);
                 if (generation != probeGeneration || !running) return;
                 if (delay <= 0) {
                     String pin = prefs.pinned();
@@ -1641,7 +1647,7 @@ public class BoxVpnService extends VpnService {
             }
             if ("net".equals(cause) && want.equals(activeGroup)) {
                 String current = autoTag;
-                int delay = clash.proxyDelay(current, ConfigBuilder.TEST_URL, 2500);
+                int delay = checkedDelay(clash, current, 2500);
                 if (!running || generation != probeGeneration) {
                     AppState.switching = false;
                     return;
@@ -2256,6 +2262,40 @@ public class BoxVpnService extends VpnService {
     }
 
     /* ---------- diagnostics ---------- */
+
+    private int checkedDelay(Clash c, String tag, int timeout) throws Exception {
+        int generation = probeGeneration;
+        int delay;
+        try {
+            delay = c.proxyDelay(tag, ConfigBuilder.TEST_URL, timeout);
+        } catch (java.net.SocketTimeoutException timeoutError) {
+            delay = -1;
+        }
+        return delay > 0 ? delay : fallbackDelay(c, tag, generation);
+    }
+
+    private int fallbackDelay(final Clash c, final String tag, int generation) throws Exception {
+        if (tag.isEmpty() || !running || c != clash || generation != probeGeneration) return -1;
+        if (!c.alive()) {
+            if (running && generation == probeGeneration && c == clash)
+                AppState.log("Диагностика VPN. Локальное ядро не отвечает");
+            return -1;
+        }
+        Diagnosis.Link link = underlying == null ? Diagnosis.Link.OFFLINE
+                : validated ? Diagnosis.Link.ONLINE : Diagnosis.Link.UNKNOWN;
+        Diagnosis result = Diagnosis.investigate(new Diagnosis.Probe() {
+            @Override public int delay(String url) throws Exception {
+                try {
+                    return c.proxyDelay(tag, url, 1800, 2300);
+                } catch (java.net.SocketTimeoutException timeoutError) {
+                    return -1;
+                }
+            }
+        }, link);
+        if (!running || c != clash || generation != probeGeneration) return -1;
+        AppState.log("Диагностика VPN. " + result.message);
+        return result.delay;
+    }
 
     private String directCheck(String url) {
         try {

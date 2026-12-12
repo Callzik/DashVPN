@@ -72,3 +72,5 @@ func installedExe() string { return "" }
 
 // Linux builds run local integration tests only.
 func networkID() string { return "test" }
+
+func physicalLink() linkState { return linkUnknown }

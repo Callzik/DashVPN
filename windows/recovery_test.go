@@ -45,6 +45,8 @@ func TestWaitingForPinnedServer(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, "{}")
 		case "/proxies/" + Selector:
 			fmt.Fprint(w, `{"now":"s1"}`)
 		case "/proxies/s1/delay":

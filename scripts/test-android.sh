@@ -6,11 +6,12 @@ cd "$(dirname "$0")/.."
 B=build/test
 rm -rf $B && mkdir -p $B
 javac -nowarn -encoding UTF-8 --release 8 -Xlint:-options -d $B \
-  src/app/dash/{SubParser,Server,Quality,Recovery,Json,XrayJson,Speed,Fetch,SubInfo,Sites}.java test/app/dash/{SubParserTest,QualityTest,RecoveryTest,SpeedTest,FetchTest,SubInfoTest,SitesTest}.java
+  src/app/dash/{SubParser,Server,Quality,Recovery,Diagnosis,Json,XrayJson,Speed,Fetch,SubInfo,Sites}.java test/app/dash/{SubParserTest,QualityTest,RecoveryTest,DiagnosisTest,SpeedTest,FetchTest,SubInfoTest,SitesTest}.java
 java -cp $B app.dash.SubParserTest testdata/sub-cases.json
 java -cp $B app.dash.SpeedTest
 java -cp $B app.dash.QualityTest
 java -cp $B app.dash.RecoveryTest
+java -cp $B app.dash.DiagnosisTest
 java -cp $B app.dash.FetchTest
 java -cp $B app.dash.SubInfoTest
 java -cp $B app.dash.SitesTest

@@ -118,7 +118,11 @@ func (c *Clash) Delay(tag string, timeoutMs int) int {
 }
 
 func (c *Clash) delay(tag string, timeoutMs int, deadline time.Duration) int {
-	path := "/proxies/" + esc(tag) + "/delay?url=" + url.QueryEscape(TestURL) + "&timeout=" + strconv.Itoa(timeoutMs)
+	return c.delayURL(tag, TestURL, timeoutMs, deadline)
+}
+
+func (c *Clash) delayURL(tag, target string, timeoutMs int, deadline time.Duration) int {
+	path := "/proxies/" + esc(tag) + "/delay?url=" + url.QueryEscape(target) + "&timeout=" + strconv.Itoa(timeoutMs)
 	b, err := c.call("GET", path, nil, deadline)
 	if err != nil {
 		return -1

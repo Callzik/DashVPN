@@ -153,6 +153,11 @@ func waitPid(pid int) {
 
 // Do not guess the physical connection when there are multiple active gateways.
 func networkID() string {
+	id, _, _ := physicalAdapter()
+	return id
+}
+
+func physicalAdapter() (string, uint32, bool) {
 	size := uint32(16 * 1024)
 	for attempt := 0; attempt < 3; attempt++ {
 		buf := make([]byte, size)
@@ -162,19 +167,53 @@ func networkID() string {
 			continue
 		}
 		if err != nil {
-			return ""
+			return "", 0, false
 		}
 		id := ""
+		var index uint32
 		for a := first; a != nil; a = a.Next {
 			if a.OperStatus != windows.IfOperStatusUp || a.FirstGatewayAddress == nil || a.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK || windows.UTF16PtrToString(a.FriendlyName) == "Dash" {
 				continue
 			}
 			if a.NetworkGuid == (windows.GUID{}) || id != "" {
-				return ""
+				return "", 0, false
 			}
 			id = a.NetworkGuid.String()
+			index = a.IfIndex
+			if index == 0 {
+				index = a.Ipv6IfIndex
+			}
 		}
-		return id
+		return id, index, id == ""
 	}
-	return ""
+	return "", 0, false
+}
+
+var getInterfaceHint = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetNetworkConnectivityHintForInterface")
+
+// Query the OS hint for the physical adapter only. Missing APIs, ambiguous
+// adapters and a local-only hint are not proof that the internet is down.
+func physicalLink() linkState {
+	_, index, noGateway := physicalAdapter()
+	if noGateway {
+		return linkOffline
+	}
+	if index == 0 || getInterfaceHint.Find() != nil {
+		return linkUnknown
+	}
+	// NL_NETWORK_CONNECTIVITY_HINT (nldef.h)
+	var hint struct {
+		Level, Cost                uint32
+		Approaching, Over, Roaming byte
+	}
+	status, _, _ := getInterfaceHint.Call(uintptr(index), uintptr(unsafe.Pointer(&hint)))
+	if status == 0 {
+		switch hint.Level {
+		case 1:
+			return linkOffline
+		case 3:
+			return linkOnline
+		}
+	}
+	return linkUnknown
 }

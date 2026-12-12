@@ -868,6 +868,13 @@ func (c *Core) ensureWorkingGroup(g int, group string, initial bool) string {
 	}
 	c.log.Add(fmt.Sprintf("Пинг (%s): отвечают %d из %d", c.groupLabel(group), len(res), c.countGroup(group)))
 	use := group
+	// One extra candidate per empty group, never another full batch.
+	if len(res) == 0 && c.current(g) {
+		tag := cl.Now(group)
+		if d := c.fallbackDelay(cl, tag, network); d > 0 {
+			res = map[string]int{tag: d}
+		}
+	}
 	if len(res) == 0 && group == GroupNameRegular {
 		// main servers are preferred: re-check once with a longer timeout before giving up on them
 		// (right after start the adapter may not carry traffic yet, a single slow round is not "dead")
@@ -1014,7 +1021,7 @@ func (c *Core) reevaluate(g int, cause string) {
 	}
 	if pt := c.pinnedTag(); pt != "" {
 		if waiting {
-			d := cl.Delay(pt, 3000)
+			d := c.checkedDelay(cl, pt, 3000)
 			c.mu.Lock()
 			current := c.byTag[pt]
 			c.mu.Unlock()
@@ -1045,7 +1052,7 @@ func (c *Core) reevaluate(g int, cause string) {
 			return
 		}
 		if cause == "net" && want == active {
-			d := cl.Delay(auto, 2500)
+			d := c.checkedDelay(cl, auto, 2500)
 			if !c.current(g) || network != networkID() {
 				return
 			}
@@ -1287,8 +1294,11 @@ func (c *Core) watch(g int) {
 		return
 	}
 	network := networkID()
-	d := cl.Delay(tag, 5000)
-	if network != networkID() || !c.current(g) {
+	d := c.checkedDelay(cl, tag, 5000)
+	if network != networkID() || !c.current(g) || cl != c.cl() {
+		return
+	}
+	if d <= 0 && (c.pinnedTag() != "" || cl.Now(group) != tag) {
 		return
 	}
 	if d > 0 {
@@ -1346,8 +1356,14 @@ func (c *Core) watch(g int) {
 // watchAuto: the speed check's server stopped answering, back to the group's choice.
 func (c *Core) watchAuto(g int, cl *Clash, group, tag string) {
 	network := networkID()
-	d := cl.Delay(tag, 5000)
-	if network != networkID() || !c.current(g) {
+	d := c.checkedDelay(cl, tag, 5000)
+	if network != networkID() || !c.current(g) || cl != c.cl() {
+		return
+	}
+	c.mu.Lock()
+	still := c.autoTag == tag && !c.switching && c.state == StOn
+	c.mu.Unlock()
+	if !still {
 		return
 	}
 	if d > 0 {
@@ -1383,8 +1399,8 @@ func (c *Core) watchAuto(g int, cl *Clash, group, tag string) {
 
 func (c *Core) watchPinned(g int, cl *Clash, tag string) {
 	network := networkID()
-	d := cl.Delay(tag, 5000)
-	if network != networkID() {
+	d := c.checkedDelay(cl, tag, 5000)
+	if network != networkID() || cl != c.cl() || c.pinnedTag() != tag {
 		return
 	}
 	c.mu.Lock()
@@ -1641,7 +1657,7 @@ func (c *Core) PingCurrent() {
 		}
 		d := -1
 		if tag != "" {
-			d = cl.Delay(tag, 5000)
+			d = c.checkedDelay(cl, tag, 5000)
 		}
 		c.mu.Lock()
 		if network != networkID() || cl != c.clash {
