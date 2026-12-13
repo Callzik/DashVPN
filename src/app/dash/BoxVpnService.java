@@ -161,6 +161,7 @@ public class BoxVpnService extends VpnService {
     }
 
     private void startVpn() {
+        subPending = subQueued = false;
         running = true;
         stopping = false;
         revoked = false;
@@ -204,6 +205,7 @@ public class BoxVpnService extends VpnService {
         if (!running) return false;
         if (s == AppState.ON) recovery.online();
         AppState.vpn = s;
+        if (s == AppState.ON && subPending) queueSubCheck();
         return true;
     }
 
@@ -413,8 +415,36 @@ public class BoxVpnService extends VpnService {
     private static final long SUB_REFRESH_MS = 12 * 3600 * 1000L;
     private static final long SUB_CHECK_EVERY_MIN = 30;
     private ScheduledFuture<?> subTask;
+    private boolean subPending;
+    private boolean subQueued;
+
+    /** Keep the existing tunnel up for manual refresh under mobile restrictions. */
+    synchronized boolean requestRestrictedRefresh() {
+        if (!running || AppState.wl != AppState.WL_ON || AppState.vpn != AppState.ON) return false;
+        queueSubCheck();
+        return true;
+    }
+
+    private synchronized void queueSubCheck() {
+        if (!running || subQueued || exec == null || exec.isShutdown()) return;
+        subQueued = true;
+        exec.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    safeCheckSub();
+                } finally {
+                    synchronized (BoxVpnService.this) { subQueued = false; }
+                }
+            }
+        });
+    }
     private File rulesDir;
     private String serversSig = "";
+
+    private static boolean hasUsableServer(List<Server> list) {
+        for (Server server : list) if (server.group != Server.EXCLUDED) return true;
+        return false;
+    }
 
     private void boot() throws Exception {
         rulesDir = new File(getFilesDir(), "rules");
@@ -423,34 +453,58 @@ public class BoxVpnService extends VpnService {
         // Subscriptions
         List<String> urls = prefs.subUrls();
         if (urls.isEmpty()) throw new Exception("Добавьте ссылку на подписку");
-        // White lists are checked while the subscription loads: both only wait for the network
         registerNetwork();
         Thread wl = new Thread(new Runnable() {
             @Override public void run() { probeWl(); }
         }, "wl-probe");
         wl.start();
         List<Subs.Entry> entries = savedSubs(urls);
-        final boolean fromCache = entries != null;
-        if (fromCache) {
-            AppState.log("Используется сохранённая копия подписки, обновление в фоне");
-        } else {
-            AppState.phase = urls.size() > 1 ? "Загрузка подписок (" + urls.size() + ")" : "Загрузка подписки";
-            AppState.changed();
-            entries = loadSubs(urls);
-        }
-        if (!running) return;
         List<String> warnings = new ArrayList<>();
         List<String> stubs = new ArrayList<>();
-        List<Server> merged = Subs.arrange(Subs.merge(entries, warnings, stubs), prefs);
+        List<Server> merged = null;
+        boolean bootstrap = false;
+        if (entries == null && !"wifi".equals(AppState.net)) {
+            // An old copy, a partial subscription set or a pasted key may be
+            // enough to reach the panel. Only consider currently enabled servers.
+            List<Subs.Entry> saved = Subs.cached(prefs);
+            if (!saved.isEmpty()) {
+                wl.join();
+                if (!running) return;
+                if (AppState.wl == AppState.WL_ON) {
+                    merged = Subs.arrange(Subs.merge(saved, warnings, stubs), prefs);
+                    if (hasUsableServer(merged)) {
+                        entries = saved;
+                        bootstrap = true;
+                    } else {
+                        warnings.clear();
+                        stubs.clear();
+                        merged = null;
+                    }
+                }
+            }
+        }
+        final boolean fromCache = entries != null;
+        if (fromCache) {
+            AppState.log(bootstrap ? "Белые списки — сначала подключение по сохранённым серверам"
+                    : "Используется сохранённая копия подписки");
+        } else {
+            // First installation has no tunnel yet. Try the original link once.
+            AppState.phase = urls.size() > 1 ? "Загрузка подписок (" + urls.size() + ")" : "Загрузка подписки";
+            AppState.changed();
+            entries = loadSubs(urls, null);
+        }
+        if (!running) return;
+        if (merged == null) merged = Subs.arrange(Subs.merge(entries, warnings, stubs), prefs);
         for (String st : stubs) AppState.log("Вместо серверов заглушка — " + st);
-        int usable = 0;
-        for (Server s : merged) if (s.group != Server.EXCLUDED) usable++;
-        if (!merged.isEmpty() && usable == 0) throw new Exception("Все серверы отключены. Включите хотя бы один в списке серверов");
+        if (!merged.isEmpty() && !hasUsableServer(merged)) throw new Exception("Все серверы отключены. Включите хотя бы один в списке серверов");
         if (merged.isEmpty()) {
             if (!stubs.isEmpty()) throw new Exception("Сервис подписки вместо серверов прислал заглушку: " + stubs.get(0));
+            if (wl.isAlive()) wl.join();
+            if (AppState.wl == AppState.WL_ON)
+                throw new Exception("Нет сохранённых серверов. Загрузите подписку по Wi-Fi или добавьте рабочий ключ VPN");
             throw new Exception("Не удалось скачать подписку. Проверьте ссылку и интернет");
         }
-        if (!fromCache) markSubs(entries);
+        if (!fromCache) markSubs(entries, urls.size());
         applyServers(merged, warnings);
         if (!running) return;
 
@@ -469,13 +523,11 @@ public class BoxVpnService extends VpnService {
             subTask = exec.scheduleWithFixedDelay(new Runnable() {
                 @Override public void run() { safeCheckSub(); }
             }, SUB_CHECK_EVERY_MIN, SUB_CHECK_EVERY_MIN, TimeUnit.MINUTES);
-            if (fromCache && AppState.vpn == AppState.WAITING && AppState.wl != AppState.WL_NONET) {
-                // the saved servers do not answer: maybe the subscription changed, download it now
-                AppState.log("Серверы из сохранённой подписки не отвечают — загрузка свежей");
+            boolean partial = !fromCache && (entries.size() != urls.size() || Subs.anyStale(entries));
+            if (bootstrap || (partial && AppState.wl == AppState.WL_ON)
+                    || (fromCache && AppState.vpn == AppState.WAITING && AppState.wl != AppState.WL_NONET)) {
                 prefs.resetSubUpdated();
-                exec.execute(new Runnable() {
-                    @Override public void run() { safeCheckSub(); }
-                });
+                queueSubCheck();
             }
         }
     }
@@ -505,7 +557,7 @@ public class BoxVpnService extends VpnService {
      * Downloads all subscriptions at once. A link that fails (or answers with a stub while a good copy is saved)
      * falls back to its saved copy, so one broken subscription never breaks the others.
      */
-    private List<Subs.Entry> loadSubs(List<String> urls) {
+    private List<Subs.Entry> loadSubs(List<String> urls, final String vpnLogin) {
         final List<Subs.Entry> out = java.util.Collections.synchronizedList(new ArrayList<Subs.Entry>());
         List<Thread> threads = new ArrayList<>();
         for (final String url : urls) {
@@ -523,13 +575,16 @@ public class BoxVpnService extends VpnService {
                     e.url = url;
                     try {
                         String[] title = new String[2];
-                        String body = fetch(url, title);
-                        if (title[0] != null && !title[0].isEmpty()) prefs.subName(url, title[0]);
-                        prefs.subInfo(url, title[1] == null ? "" : title[1]);
-                        e.name = Subs.label(prefs, url);
+                        String body = fetch(url, title, vpnLogin);
+                        if (!running || !prefs.subUrls().contains(url)) return;
                         List<Server> parsed = SubParser.parse(body, new ArrayList<String>());
                         e.stale = parsed.isEmpty() || stubReason(parsed) != null;
                         String cache = prefs.subCache(url);
+                        if (!e.stale || cache.isEmpty()) {
+                            if (title[0] != null && !title[0].isEmpty()) prefs.subName(url, title[0]);
+                            prefs.subInfo(url, title[1] == null ? "" : title[1]);
+                        }
+                        e.name = Subs.label(prefs, url);
                         if (e.stale && !cache.isEmpty()) {
                             AppState.log(e.name + ": нет доступных серверов, используется сохранённая копия");
                             body = cache;
@@ -540,10 +595,11 @@ public class BoxVpnService extends VpnService {
                         e.body = body;
                         out.add(e);
                     } catch (Exception ex) {
+                        if (!running || !prefs.subUrls().contains(url)) return;
                         if (!prefs.hasSubInfo(url)) prefs.subInfo(url, ""); // tried: do not hold every connect for it
                         e.name = Subs.label(prefs, url);
                         String cache = prefs.subCache(url);
-                        AppState.log(e.name + ": не удалось скачать (" + ex.getMessage() + ")"
+                        AppState.log("Не удалось скачать подписку" + (vpnLogin != null ? " через VPN" : "")
                                 + (cache.isEmpty() ? "" : ", используется сохранённая копия"));
                         if (!cache.isEmpty()) {
                             e.body = cache;
@@ -575,8 +631,8 @@ public class BoxVpnService extends VpnService {
     private static final long SUB_RETRY_MS = 30 * 60 * 1000L;
 
     /** Everything downloaded: next refresh in 12 hours. Something came from the saved copy: try again in half an hour. */
-    private void markSubs(List<Subs.Entry> entries) {
-        if (Subs.anyStale(entries)) prefs.markSubRetry(SUB_REFRESH_MS, SUB_RETRY_MS);
+    private void markSubs(List<Subs.Entry> entries, int expected) {
+        if (entries.size() != expected || Subs.anyStale(entries)) prefs.markSubRetry(SUB_REFRESH_MS, SUB_RETRY_MS);
         else prefs.markSubUpdated();
     }
 
@@ -1399,15 +1455,30 @@ public class BoxVpnService extends VpnService {
         boolean anyHttp = false;
         for (String u : urls) anyHttp |= Subs.isHttp(u);
         if (!anyHttp) return;
-        List<Subs.Entry> entries = loadSubs(urls);
-        if (!running) return;
-        List<String> warnings = new ArrayList<>();
-        List<Server> fresh = Subs.arrange(Subs.merge(entries, warnings, new ArrayList<String>()), prefs);
-        if (fresh.isEmpty()) {
-            AppState.log("Автообновление: подписки не скачались, повтор позже");
+        if (AppState.wl == AppState.WL_NONET) {
+            subPending = true;
             return;
         }
-        markSubs(entries);
+        String login = null;
+        if (AppState.wl == AppState.WL_ON) {
+            if (clash == null || AppState.vpn != AppState.ON) {
+                subPending = true;
+                AppState.log("Белые списки — обновление подписки после подключения VPN");
+                return;
+            }
+            login = "dash:" + clash.secret();
+            AppState.log("Белые списки — загрузка подписки через VPN");
+        }
+        subPending = false;
+        List<Subs.Entry> entries = loadSubs(urls, login);
+        if (!running || !urls.equals(prefs.subUrls())) return;
+        List<String> warnings = new ArrayList<>();
+        List<Server> fresh = Subs.arrange(Subs.merge(entries, warnings, new ArrayList<String>()), prefs);
+        if (!hasUsableServer(fresh)) {
+            AppState.log("Обновление подписки не дало доступных серверов, повтор позже");
+            return;
+        }
+        markSubs(entries, urls.size());
         if (signature(fresh).equals(serversSig)) {
             AppState.log("Автообновление: подписки не изменились");
             return;
@@ -1601,6 +1672,7 @@ public class BoxVpnService extends VpnService {
         int prevWl = AppState.wl;
         probeWl();
         if (!running || generation != probeGeneration) return;
+        if (subPending && (AppState.wl == AppState.WL_OFF || AppState.vpn == AppState.ON)) queueSubCheck();
         if (AppState.wl == AppState.WL_NONET) {
             if (AppState.vpn != AppState.WAITING) {
                 if (!setVpn(AppState.WAITING)) return;
@@ -2357,7 +2429,23 @@ public class BoxVpnService extends VpnService {
         marker.setLastModified(stamp);
     }
 
-    private String fetch(String url, String[] title) throws Exception {
+    private String fetch(String url, String[] title, String vpnLogin) throws Exception {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("User-Agent", "v2rayNG/1.10.19");
+        headers.put("Accept", "*/*");
+        headers.put("x-hwid", hwid());
+        headers.put("x-device-os", "Android");
+        headers.put("x-ver-os", Build.VERSION.RELEASE);
+        headers.put("x-device-model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
+        headers.put("x-app-version", "Dash/1.7");
+        if (vpnLogin != null) {
+            try (Fetch f = Fetch.subscription(url, ConfigBuilder.PROBE_PORT, vpnLogin, headers, prefs.allowHttpSubs())) {
+                String body = f.subscriptionBody();
+                title[0] = profileTitle(f.responseHeader("profile-title"));
+                title[1] = f.responseHeader("subscription-userinfo");
+                return body;
+            }
+        }
         URL target = new URL(url);
         for (int redirects = 0; redirects <= 5; redirects++) {
             String protocol = target.getProtocol();
@@ -2369,14 +2457,8 @@ public class BoxVpnService extends VpnService {
             try {
                 c.setConnectTimeout(10000);
                 c.setReadTimeout(15000);
-                c.setRequestProperty("User-Agent", "v2rayNG/1.10.19");
-                c.setRequestProperty("Accept", "*/*");
-                // Device identification expected by panels with a device limit (Remnawave, Marzban forks, etc.)
-                c.setRequestProperty("x-hwid", hwid());
-                c.setRequestProperty("x-device-os", "Android");
-                c.setRequestProperty("x-ver-os", Build.VERSION.RELEASE);
-                c.setRequestProperty("x-device-model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
-                c.setRequestProperty("x-app-version", "Dash/1.7");
+                for (Map.Entry<String, String> header : headers.entrySet())
+                    c.setRequestProperty(header.getKey(), header.getValue());
                 int code = c.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String location = c.getHeaderField("Location");

@@ -450,6 +450,12 @@ public class SettingsActivity extends Activity {
                     Toast.makeText(SettingsActivity.this, "Обновится при подключении", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                BoxVpnService service = BoxVpnService.instance;
+                if (service != null && service.requestRestrictedRefresh()) {
+                    Toast.makeText(SettingsActivity.this, "Обновление через VPN…", Toast.LENGTH_SHORT).show();
+                    finish();
+                    return;
+                }
                 reconnect();
             }
         });
