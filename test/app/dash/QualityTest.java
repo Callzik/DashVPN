@@ -43,6 +43,29 @@ public final class QualityTest {
         check(q.recent(list, "wifi", false, 23 * t) == null);
         q.record(key, true, 50, 30 * t);
         check(q.recent(list, "wifi", false, 31 * t) == null);
+        check(!Quality.bucket("wifi", "regular").equals(Quality.bucket("cell", "regular")));
+        check(!Quality.bucket("wifi", "regular").equals(Quality.bucket("wifi", "lte")));
+        check(Quality.bucket("none", "lte").isEmpty());
+        long wall = 1700000000000L;
+        q = new Quality();
+        q.record(key, true, 70, t);
+        String saved = q.updateHint("", old, key, t, wall, true);
+        check(!saved.contains("example") && !saved.contains("password"));
+        check(Quality.remembered(list, saved, false, wall + 23 * 60 * t) == moved);
+        check(Quality.remembered(list, saved, true, wall) == null);
+        check(Quality.remembered(list, saved, false, wall - 1) == null);
+        check(Quality.remembered(list, saved, false, wall + 24 * 60 * t) == null);
+        check(Quality.remembered(list, "bad:value", false, wall) == null);
+        check(Quality.remembered(Arrays.asList(other), saved, false, wall) == null);
+        moved.group = Server.EXCLUDED;
+        check(Quality.remembered(list, saved, false, wall) == null);
+        moved.group = Server.REGULAR;
+        q = new Quality();
+        check(saved.equals(q.updateHint(saved, other, other.key("wifi"), t, wall, false)));
+        q.record(key, false, 0, t);
+        check(q.updateHint(saved, moved, key, t, wall, false).isEmpty());
+        q.record(key, true, 800, t + 1);
+        check(q.updateHint("", moved, key, t + 1, wall, true).isEmpty());
         System.out.println("QualityTest: ok");
     }
 }

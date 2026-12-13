@@ -824,7 +824,7 @@ public class BoxVpnService extends VpnService {
         Server s = byTag.get(tag);
         AppState.log("Сервер " + (s != null ? s.name : tag) + " не ответил (" + deadCount + ")");
         if (deadCount < 2) return;
-        quality.record(sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
+        recordQuality(tag, group, sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
         recovery.answered();
         // let the group re-test everything and move to the best live server
         Map<String, Integer> res = clash.groupCheck(group, 5000);
@@ -863,19 +863,46 @@ public class BoxVpnService extends VpnService {
         return s == null ? "" : s.key(scope(group));
     }
 
+    private void recordQuality(String tag, String group, String key, boolean ok, int ping, long now) {
+        if (key.isEmpty() || !key.equals(sampleKey(tag, group))) return;
+        synchronized (quality) {
+            quality.record(key, ok, ping, now);
+            updateHint(tag, group, key, now, ok);
+        }
+    }
+
+    private void updateHint(String tag, String group, String key, long now, boolean loaded) {
+        String bucket = Quality.bucket(AppState.net, group);
+        if (bucket.isEmpty() || !key.equals(sampleKey(tag, group))) return;
+        String old = prefs.startHint(bucket);
+        String next = quality.updateHint(old, byTag.get(tag), key, now, System.currentTimeMillis(), loaded);
+        if (!next.equals(old)) prefs.startHint(bucket, next);
+    }
+
     private boolean fastStart(String group) {
         final String scope = scope(group);
         Server candidate = quality.recent(servers, scope, ConfigBuilder.GROUP_LTE.equals(group),
                 android.os.SystemClock.elapsedRealtime());
-        if (candidate == null || !prefs.pinned().isEmpty()) return false;
+        if (scope.isEmpty() || !prefs.pinned().isEmpty()) return false;
+        if (candidate == null) {
+            String bucket = Quality.bucket(AppState.net, group);
+            candidate = Quality.remembered(servers, prefs.startHint(bucket),
+                    ConfigBuilder.GROUP_LTE.equals(group), System.currentTimeMillis());
+        }
+        if (candidate == null) return false;
         int generation = probeGeneration;
         Clash c = clash;
         try {
-            int delay = c.proxyDelay(candidate.tag, ConfigBuilder.TEST_URL, 900, 1200);
+            int delay;
+            try {
+                delay = c.proxyDelay(candidate.tag, ConfigBuilder.TEST_URL, 900, 1200);
+            } catch (Exception unavailable) {
+                delay = -1;
+            }
             if (!running || c != clash || generation != probeGeneration || !scope.equals(scope(group))
                     || !prefs.pinned().isEmpty()) return false;
             if (delay <= 0 || delay > 500) {
-                quality.record(candidate.key(scope), false, 0, android.os.SystemClock.elapsedRealtime());
+                recordQuality(candidate.tag, group, candidate.key(scope), false, 0, android.os.SystemClock.elapsedRealtime());
                 return false;
             }
             c.select(ConfigBuilder.SELECTOR, candidate.tag);
@@ -953,7 +980,7 @@ public class BoxVpnService extends VpnService {
         if (!frozenNow().contains(tag)) {
             boolean loaded = Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret());
             if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag) || !pin.equals(prefs.pinned())) return;
-            quality.record(key, loaded, delay, android.os.SystemClock.elapsedRealtime());
+            recordQuality(tag, group, key, loaded, delay, android.os.SystemClock.elapsedRealtime());
             if (loaded) {
                 loadFails = 0;
                 return;
@@ -975,6 +1002,7 @@ public class BoxVpnService extends VpnService {
                 pick = t;
                 break;
             }
+            recordQuality(t, group, sampleKey(t, group), false, 0, android.os.SystemClock.elapsedRealtime());
             frozen.put(t, System.currentTimeMillis() + FROZEN_MS);
             AppState.log("Сервер " + nameOf(t) + " тоже не пропускает загрузку");
         }
@@ -1009,7 +1037,7 @@ public class BoxVpnService extends VpnService {
         // The spare has just passed the same download check.
         lastLoadTag = best;
         lastLoad = android.os.SystemClock.elapsedRealtime();
-        quality.record(sampleKey(best, group), true, 0, lastLoad);
+        recordQuality(best, group, sampleKey(best, group), true, 0, lastLoad);
         loadFails = 0;
         try {
             c.closeAll(); // connections stuck on the stalled server: reopen through the new one
@@ -1163,7 +1191,12 @@ public class BoxVpnService extends VpnService {
                         if (!alive.ok()) return;
                         double v = Speed.measure(ConfigBuilder.SPEED_PORT, t, c.secret(), limited);
                         if (!alive.ok()) return;
-                        quality.speed(sampleKey(t, group), v, android.os.SystemClock.elapsedRealtime());
+                        synchronized (quality) {
+                            String key = sampleKey(t, group);
+                            long measured = android.os.SystemClock.elapsedRealtime();
+                            quality.speed(key, v, measured);
+                            if (v > 0 && v < 1) updateHint(t, group, key, measured, false);
+                        }
                         speeds.put(t, v);
                         Server s = byTag.get(t);
                         AppState.log("Скорость: " + (s != null ? s.name : t) + " — " + Speed.mbit(v));
@@ -1221,7 +1254,7 @@ public class BoxVpnService extends VpnService {
         Server s = byTag.get(tag);
         AppState.log("Сервер " + (s != null ? s.name : tag) + " не ответил (" + deadCount + ")");
         if (deadCount < 2) return;
-        quality.record(sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
+        recordQuality(tag, group, sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
         recovery.answered();
         clearAuto(group);
         if (clash.groupCheck(group, 5000).isEmpty() && clash.testGroup(group, 4000).isEmpty()) {

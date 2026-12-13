@@ -33,6 +33,7 @@ const (
 // Core runs the cores and does what the Android BoxVpnService does: subscriptions, auto choice, watchdog.
 type Core struct {
 	quality qualityHistory
+	hints   startHints
 	// Notify shows a system notification (the tray balloon on Windows); nil means none.
 	Notify func(title, text string)
 
@@ -100,7 +101,7 @@ type Core struct {
 }
 
 func NewCore(prefs *Prefs, dataDir, binDir, ruleDir string, log *Log) *Core {
-	return &Core{prefs: prefs, dataDir: dataDir, binDir: binDir, ruleDir: ruleDir, log: log,
+	return &Core{hints: readHints(dataDir), prefs: prefs, dataDir: dataDir, binDir: binDir, ruleDir: ruleDir, log: log,
 		state: StOff, pings: map[string]int{}, byTag: map[string]*Server{}}
 }
 

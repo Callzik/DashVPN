@@ -68,16 +68,55 @@ final class Quality {
         return (s != null && s.failures > 0 && now - s.failed < 10 * MINUTE ? 2 : 5) * MINUTE;
     }
 
+    // A restart hint stores only the timestamp and config fingerprint. Live statistics
+    // use elapsed time and a specific network handle, so never serialize them.
+    static String bucket(String transport, String group) {
+        return "wifi".equals(transport) || "cell".equals(transport)
+                ? "start_v1:" + transport + ":" + group : "";
+    }
+
+    static Server remembered(List<Server> servers, String hint, boolean lte, long wallTime) {
+        int split = hint.indexOf(':');
+        if (split <= 0) return null;
+        try {
+            long saved = Long.parseLong(hint.substring(0, split));
+            if (saved <= 0 || wallTime < saved || wallTime - saved >= 1440 * MINUTE) return null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+        String id = hint.substring(split + 1);
+        if (id.isEmpty()) return null;
+        for (Server server : servers) {
+            if (eligible(server, lte) && id.equals(server.fingerprint)) return server;
+        }
+        return null;
+    }
+
+    private static boolean eligible(Server server, boolean lte) {
+        return server.group != Server.EXCLUDED && (lte ? server.group == Server.LTE || server.both
+                : server.group == Server.REGULAR);
+    }
+
+    private static boolean healthy(Sample s) {
+        return s.loaded > s.failed && s.failures < s.successes && s.ping <= 500
+                && !(s.mbps > 0 && s.mbps < 1);
+    }
+
+    synchronized String updateHint(String old, Server server, String key, long now, long wallTime, boolean loaded) {
+        if (server == null || server.fingerprint.isEmpty() || key.isEmpty()) return old;
+        Sample s = sample(key, now, false);
+        if (loaded && s != null && healthy(s)) return wallTime + ":" + server.fingerprint;
+        return old.endsWith(":" + server.fingerprint) ? "" : old;
+    }
+
     synchronized Server recent(List<Server> servers, String scope, boolean lte, long now) {
         if (scope.isEmpty()) return null;
         Server choice = null;
         long newest = 0;
         for (Server server : servers) {
-            if (server.group == Server.EXCLUDED || (lte ? server.group != Server.LTE && !server.both
-                    : server.group != Server.REGULAR)) continue;
+            if (!eligible(server, lte)) continue;
             Sample s = sample(server.key(scope), now, false);
-            if (s == null || s.loaded <= newest || now - s.loaded >= 10 * MINUTE || s.failed >= s.loaded
-                    || s.failures >= s.successes || s.ping > 500 || (s.mbps > 0 && s.mbps < 1)) continue;
+            if (s == null || s.loaded <= newest || now - s.loaded >= 10 * MINUTE || !healthy(s)) continue;
             newest = s.loaded;
             choice = server;
         }

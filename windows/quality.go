@@ -96,16 +96,23 @@ func (h *qualityHistory) interval(key string, now time.Time) time.Duration {
 	return loadEvery
 }
 
+func (s *Server) eligibleForStart(group string) bool {
+	return s.Group != GroupExcluded && ((group == GroupNameLTE && (s.Group == GroupLTE || s.Both)) || (group == GroupNameRegular && s.Group == GroupRegular))
+}
+
+func (s *qualitySample) healthy() bool {
+	return s.loaded.After(s.failed) && s.failures < s.successes && s.ping <= 500 && !(s.mbps > 0 && s.mbps < 1)
+}
+
 func (h *qualityHistory) recent(servers []*Server, network, group string, now time.Time) *Server {
 	var best *Server
 	var newest time.Time
 	for _, server := range servers {
-		if server.Group == GroupExcluded || (group == GroupNameLTE && server.Group != GroupLTE && !server.Both) || (group == GroupNameRegular && server.Group != GroupRegular) {
+		if !server.eligibleForStart(group) {
 			continue
 		}
 		s := h.sample(server.qualityKey(network, group), now, false)
-		if s == nil || !s.loaded.After(newest) || now.Sub(s.loaded) >= 10*time.Minute || !s.loaded.After(s.failed) ||
-			s.failures >= s.successes || s.ping > 500 || (s.mbps > 0 && s.mbps < 1) {
+		if s == nil || !s.loaded.After(newest) || now.Sub(s.loaded) >= 10*time.Minute || !s.healthy() {
 			continue
 		}
 		newest, best = s.loaded, server
@@ -117,6 +124,9 @@ func (c *Core) tryRecent(g int, cl *Clash, group string, networkID func() string
 	network := networkID()
 	c.mu.Lock()
 	candidate := c.quality.recent(c.servers, network, group, time.Now())
+	if candidate == nil {
+		candidate = c.hints.remembered(c.servers, network, group, time.Now())
+	}
 	c.mu.Unlock()
 	if candidate == nil || c.prefs.Get().Pinned != "" {
 		return false
@@ -127,7 +137,7 @@ func (c *Core) tryRecent(g int, cl *Clash, group string, networkID func() string
 	}
 	if delay <= 0 || delay > 500 {
 		c.mu.Lock()
-		c.quality.record(candidate.qualityKey(network, group), false, 0, time.Now())
+		c.recordQuality(candidate, network, group, false, 0, time.Now())
 		c.mu.Unlock()
 		return false
 	}
@@ -150,6 +160,6 @@ func (c *Core) recordDisconnect(g int, cl *Clash, tag, group string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.gen == g && c.clash == cl {
-		c.quality.record(c.byTag[tag].qualityKey(network, group), false, 0, time.Now())
+		c.recordQuality(c.byTag[tag], network, group, false, 0, time.Now())
 	}
 }

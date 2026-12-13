@@ -105,7 +105,7 @@ func (c *Core) loadCheck(g, port int, group, tag, network, pin string, delay int
 			c.mu.Unlock()
 			return
 		}
-		c.quality.record(c.byTag[tag].qualityKey(network, group), loaded, delay, time.Now())
+		c.recordQuality(c.byTag[tag], network, group, loaded, delay, time.Now())
 		if loaded {
 			c.loadFails = 0
 			c.mu.Unlock()
@@ -148,6 +148,9 @@ func (c *Core) loadCheck(g, port int, group, tag, network, pin string, delay int
 		}
 		c.mu.Lock()
 		valid := c.gen == g && c.clash == cl && c.lastLoadTag == tag && c.state == StOn
+		if valid && !passed {
+			c.recordQuality(c.byTag[t], network, group, false, 0, time.Now())
+		}
 		c.mu.Unlock()
 		if !valid {
 			return
@@ -191,7 +194,7 @@ func (c *Core) loadCheck(g, port int, group, tag, network, pin string, delay int
 	c.recovery.misses = 0
 	// Do not download the same file again on the next watchdog tick.
 	c.lastLoadTag, c.lastLoad, c.loadFails = best, time.Now(), 0
-	c.quality.record(c.byTag[best].qualityKey(network, group), true, 0, c.lastLoad)
+	c.recordQuality(c.byTag[best], network, group, true, 0, c.lastLoad)
 	c.mu.Unlock()
 	cl.CloseAll() // connections stuck on the stalled server: reopen through the new one
 	c.refreshStatus()

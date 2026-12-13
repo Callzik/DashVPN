@@ -344,6 +344,9 @@ func (c *Core) speedCheck(g int) {
 	for tag, v := range speeds {
 		if s := c.quality.sample(c.byTag[tag].qualityKey(network, group), time.Now(), true); s != nil {
 			s.mbps = v
+			if v > 0 && v < 1 {
+				c.updateHint(c.byTag[tag], network, group, false, time.Now())
+			}
 		}
 	}
 	c.mu.Unlock()

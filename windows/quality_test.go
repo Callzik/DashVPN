@@ -67,13 +67,15 @@ func TestFastStart(t *testing.T) {
 		}
 	}))
 	defer api.Close()
-	c := NewCore(LoadPrefs(t.TempDir()), "", "", "", &Log{})
+	dir := t.TempDir()
+	c := NewCore(LoadPrefs(dir), dir, "", "", &Log{})
+	s := qualityServer("srv2", "one.example")
+	c.recordQuality(s, "test", GroupNameRegular, true, 60, time.Now())
+	c = NewCore(LoadPrefs(dir), dir, "", "", &Log{})
 	c.state = StConnecting
 	c.clash = &Clash{base: api.URL, hc: api.Client()}
-	s := qualityServer("srv2", "one.example")
 	c.servers = []*Server{s}
-	key := s.qualityKey("test", GroupNameRegular)
-	c.quality.record(key, true, 60, time.Now())
+
 	try := func() bool { return c.tryRecent(c.gen, c.clash, GroupNameRegular, func() string { return "test" }) }
 	c.prefs.Update(func(d *PrefsData) { d.Pinned = "manual" })
 	if try() || probes.Load() != 0 {

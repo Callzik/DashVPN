@@ -13,6 +13,16 @@ public final class Prefs {
         p = c.getSharedPreferences("main", Context.MODE_PRIVATE);
     }
 
+    String startHint(String bucket) {
+        return bucket.isEmpty() ? "" : p.getString(bucket, "");
+    }
+
+    void startHint(String bucket, String value) {
+        if (bucket.isEmpty()) return;
+        if (value.isEmpty()) p.edit().remove(bucket).apply();
+        else p.edit().putString(bucket, value).apply();
+    }
+
     /* ---------- subscriptions (several links) ---------- */
 
     public boolean allowHttpSubs() { return p.getBoolean("allow_http_subs", false); }
