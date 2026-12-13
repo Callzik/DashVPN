@@ -1,11 +1,14 @@
 package app.dash;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -31,11 +34,11 @@ final class Ui {
         LINE = color(0xFF29293D, 0xFFDDE1ED, 0xFF213941);
         LINE2 = color(0xFF41415D, 0xFFC9CEE0, 0xFF35545D);
         FG = color(0xFFF8F8FF, 0xFF191A31, 0xFFE4FFFA);
-        MUTED = color(0xFFA19FB9, 0xFF616577, 0xFF8BA8AF);
-        ACCENT = color(0xFFAD9AFF, 0xFF6248CF, 0xFF54E4C4);
-        SECOND = color(0xFF65DDCD, 0xFF00876C, 0xFF72BAFF);
+        MUTED = color(0xFFADAEC6, 0xFF616577, 0xFF8BA8AF);
+        ACCENT = color(0xFFB4A3FF, 0xFF6248CF, 0xFF54E4C4);
+        SECOND = color(0xFF65DDCD, 0xFF00765F, 0xFF72BAFF);
         ACCENT_INK = light ? 0xFFFFFFFF : BG;
-        ACCENT_TINT = color(0xFF2C254B, 0xFFEAE6FF, 0xFF123B39);
+        ACCENT_TINT = color(0xFF302851, 0xFFEAE6FF, 0xFF123B39);
         WARN = light ? 0xFF925100 : 0xFFF2B544;
         WARN_TINT = light ? 0xFFFFF0D8 : 0xFF2A2213;
         WARN_FG = light ? WARN : 0xFFF1E3C4;
@@ -57,14 +60,37 @@ final class Ui {
         LinearLayout row = row(a);
         for (final String name : new String[]{"Aurora", "Minimal", "Pro"}) {
             boolean chosen = name.equals(design);
-            TextView t = text(a, name, 14, chosen ? ACCENT_INK : FG, true);
-            t.setSelected(chosen);
-            t.setGravity(Gravity.CENTER);
-            t.setBackground(round(a, chosen ? ACCENT : SURFACE, 14, chosen ? 0 : LINE));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(a, 48), 1f);
-            if (row.getChildCount() != 0) lp.leftMargin = dp(a, 6);
-            row.addView(t, lp);
-            t.setOnClickListener(new View.OnClickListener() {
+            LinearLayout option = new LinearLayout(a);
+            option.setOrientation(LinearLayout.VERTICAL);
+            option.setGravity(Gravity.CENTER_HORIZONTAL);
+            option.setSelected(chosen);
+            option.setFocusable(true);
+            option.setContentDescription(name);
+            option.setBackground(round(a, SURFACE, 15, chosen ? ACCENT : LINE));
+            option.setPadding(dp(a, 5), dp(a, 5), dp(a, 5), dp(a, 8));
+
+            FrameLayout sample = new FrameLayout(a);
+            sample.setBackground(round(a, "Minimal".equals(name) ? 0xFFF0F2FB :
+                    "Pro".equals(name) ? 0xFF081319 : 0xFF17152F, 10, 0));
+            sample.setClipToOutline(true);
+            sample.addView(new ThemeSample(a, name));
+            if (chosen) {
+                IconView check = new IconView(a, IconView.CHECK, ACCENT_INK);
+                check.setBackground(round(a, ACCENT, 10, 0));
+                FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(a, 18), dp(a, 18), Gravity.END | Gravity.TOP);
+                cp.topMargin = cp.rightMargin = dp(a, 4);
+                sample.addView(check, cp);
+            }
+            option.addView(sample, lp(a, -1, dp(a, 56), 0));
+            TextView label = text(a, name, 13, chosen ? ACCENT : FG, true);
+            label.setMaxLines(1);
+            label.setGravity(Gravity.CENTER);
+            label.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, TypedValue.COMPLEX_UNIT_SP);
+            option.addView(label, lp(a, -1, dp(a, 24), 3));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (row.getChildCount() != 0) lp.leftMargin = dp(a, 8);
+            row.addView(option, lp);
+            option.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     if (name.equals(design)) return;
                     a.getSharedPreferences("main", 0).edit().putString("design", name).apply();
@@ -73,6 +99,39 @@ final class Ui {
             });
         }
         return row;
+    }
+
+    /** Preview another theme without changing the activity's current palette. */
+    private static final class ThemeSample extends View {
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final String name;
+
+        ThemeSample(Context c, String name) {
+            super(c);
+            this.name = name;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float unit = getHeight() / 56f;
+            canvas.translate(getWidth() / 2f, getHeight() / 2f);
+            canvas.scale(unit, unit);
+            boolean technical = "Pro".equals(name), soft = "Aurora".equals(name);
+            pen.setStyle(Paint.Style.FILL);
+            if (technical) {
+                pen.setColor(0xFF224A54);
+                int cols = (int) (getWidth() / unit / 16);
+                for (int i = -cols; i <= cols; i++) for (int j = -3; j <= 3; j++)
+                    canvas.drawCircle(i * 8, j * 8, 1, pen);
+            }
+            pen.setColor(technical ? 0xFF102129 : soft ? 0xFF8764F4 : 0xFFFFFFFF);
+            canvas.drawCircle(0, 0, 13, pen);
+            pen.setStyle(Paint.Style.STROKE);
+            pen.setColor(technical ? 0xFF54E4C4 : soft ? 0xFFB4A3FF : 0xFF6248CF);
+            canvas.drawCircle(0, 0, 13, pen);
+            pen.setAlpha(110);
+            canvas.drawCircle(0, 0, 18, pen);
+        }
     }
 
     static final int TONE_NEUTRAL = 0, TONE_OK = 1, TONE_WARN = 2, TONE_BAD = 3;

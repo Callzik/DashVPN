@@ -19,6 +19,7 @@ public class PowerButton extends View {
 
     public PowerButton(Context c) {
         super(c);
+        setFocusable(true);
         change.setDuration(920);
         change.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(ValueAnimator a) {
@@ -41,6 +42,10 @@ public class PowerButton extends View {
         }
         setContentDescription(s == AppState.OFF ? "Подключить VPN" : "Отключить VPN");
         invalidate();
+    }
+
+    @Override public CharSequence getAccessibilityClassName() {
+        return android.widget.Button.class.getName();
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -71,7 +76,8 @@ public class PowerButton extends View {
 
     private static int glow(int s) {
         if (s == AppState.WAITING) return Ui.WARN;
-        return s == AppState.ON && !Ui.pro ? Ui.SECOND : Ui.ACCENT;
+        if (Ui.pro) return s == AppState.OFF ? Ui.SECOND : Ui.ACCENT;
+        return s == AppState.ON ? Ui.SECOND : Ui.ACCENT;
     }
 
     private static int shade(int s) {
@@ -95,10 +101,10 @@ public class PowerButton extends View {
                 : confirmed ? (float) Math.sin(progress * Math.PI) : 0;
         p.setColor(accent);
         if (Ui.pro) {
-            p.setAlpha(45);
             p.setStyle(Paint.Style.FILL);
             for (float i = 0; i < edge; i += 13) {
                 for (int j = -104; j <= 104; j += 13) {
+                    p.setAlpha(Math.max(0, Math.round(61 * (1 - i*i/(edge*edge) - j*j/12000f))));
                     c.drawCircle(i, j, 1, p);
                     if (i > 0) c.drawCircle(-i, j, 1, p);
                 }
@@ -119,12 +125,13 @@ public class PowerButton extends View {
             p.setStrokeWidth(.95f);
             for (int sign = -1; sign <= 1; sign += 2) {
                 float scale = sign + .35f * phase;
-                for (int i = 0; i < 14; i++) {
-                    p.setAlpha(18 + i * 4);
+                p.setColor(sign == 1 ? accent : Ui.SECOND);
+                for (int i = 0; i < 18; i++) {
+                    p.setAlpha(24 + i * 4);
                     wave.reset();
-                    wave.moveTo(-edge, scale * (18 + i*3));
-                    wave.cubicTo(-edge * .4f, -scale * (112 - i*5), edge * .4f,
-                            scale * (130 - i*4), edge, -scale * (30 + i*3));
+                    wave.moveTo(-edge, scale * (25 + i*4));
+                    wave.cubicTo(-edge * .52f, -scale * (150 - i*3), edge * .52f,
+                            scale * (148 - i*3), edge, -scale * (24 + i*4));
                     c.drawPath(wave, p);
                 }
             }
@@ -164,6 +171,12 @@ public class PowerButton extends View {
         p.setColor(accent);
         p.setStrokeWidth(Ui.pro ? 2 : 1);
         c.drawCircle(0, 0, r, p);
+        if (isFocused() && !isInTouchMode()) {
+            p.setColor(Ui.FG);
+            p.setStrokeWidth(2);
+            c.drawCircle(0, 0, r + 5, p);
+            p.setColor(accent);
+        }
         if (state == AppState.CONNECTING) {
             p.setStrokeWidth(3);
             float a = moving ? android.os.SystemClock.uptimeMillis() % 1200 * .3f : -90;

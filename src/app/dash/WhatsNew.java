@@ -25,7 +25,7 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** "Что нового" card rising from the bottom: comet logo, version, one line per change with a star. */
+/** "Что нового" card rising from the bottom: app logo, version, one line per change with a star. */
 final class WhatsNew {
     private WhatsNew() {}
 
@@ -37,10 +37,11 @@ final class WhatsNew {
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setGravity(Gravity.CENTER_HORIZONTAL);
         sheet.setPadding(Ui.dp(a, 20), Ui.dp(a, 26), Ui.dp(a, 20), Ui.dp(a, 18));
-        // surface with a violet glow at the top
+        // Tint the sheet with the current theme.
         GradientDrawable glow = new GradientDrawable();
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        glow.setColors(new int[]{0x598B7CFF, 0x008B7CFF});
+        int tint = Ui.ACCENT & 0x00FFFFFF;
+        glow.setColors(new int[]{tint | (Ui.light ? 0x1F000000 : 0x45000000), tint});
         glow.setGradientCenter(0.5f, 0f);
         glow.setGradientRadius(Ui.dp(a, 220));
         glow.setCornerRadius(Ui.dp(a, 26));
@@ -49,11 +50,13 @@ final class WhatsNew {
 
         ImageView logo = new ImageView(a);
         logo.setImageResource(R.drawable.ic_logo);
+        logo.setColorFilter(Ui.ACCENT);
         sheet.addView(logo, new LinearLayout.LayoutParams(Ui.dp(a, 58), Ui.dp(a, 58)));
         TextView kicker = Ui.text(a, "ЧТО НОВОГО", 12, Ui.ACCENT, true);
         kicker.setLetterSpacing(0.12f);
         sheet.addView(kicker, Ui.lp(a, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12));
         TextView ver = Ui.text(a, "Velnori VPN " + version, 26, Ui.FG, true);
+        ver.setGravity(Gravity.CENTER);
         ver.setLetterSpacing(-0.02f);
         sheet.addView(ver, Ui.lp(a, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
 

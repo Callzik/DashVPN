@@ -284,7 +284,7 @@ public class SettingsActivity extends Activity {
         final EditText in = new EditText(c);
         in.setBackground(null);
         in.setHint("Поиск настроек");
-        in.setHintTextColor(0xFF6F6B82);
+        in.setHintTextColor(Ui.MUTED);
         in.setTextColor(Ui.FG);
         in.setTextSize(16);
         in.setSingleLine(true);
@@ -344,11 +344,14 @@ public class SettingsActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
 
-        int color = COLORS[id];
+        int color = big ? Ui.ACCENT : COLORS[id];
         android.widget.FrameLayout tile = new android.widget.FrameLayout(c);
         tile.setBackground(Ui.round(c, (color & 0x00FFFFFF) | 0x26000000, big ? 15 : 13, 0));
         int ic = big ? 26 : 22;
-        tile.addView(new IconView(c, ICONS[id], color), new android.widget.FrameLayout.LayoutParams(Ui.dp(c, ic), Ui.dp(c, ic), android.view.Gravity.CENTER));
+        int ink = Ui.light && !big ? android.graphics.Color.rgb(
+                android.graphics.Color.red(color) * 2 / 3, android.graphics.Color.green(color) * 2 / 3,
+                android.graphics.Color.blue(color) * 2 / 3) : color;
+        tile.addView(new IconView(c, ICONS[id], ink), new android.widget.FrameLayout.LayoutParams(Ui.dp(c, ic), Ui.dp(c, ic), android.view.Gravity.CENTER));
         int ts = big ? 46 : 42;
         row.addView(tile, new LinearLayout.LayoutParams(Ui.dp(c, ts), Ui.dp(c, ts)));
 
@@ -356,18 +359,19 @@ public class SettingsActivity extends Activity {
         text.setOrientation(LinearLayout.VERTICAL);
         text.setPadding(Ui.dp(c, 14), 0, Ui.dp(c, 8), 0);
         TextView title = Ui.text(c, TITLES[id], big ? 18 : 16, Ui.FG, true);
-        title.setSingleLine(true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(title);
         String subText = subtitle(id);
-        // only news gets a second line: the menu is names and icons
-        if (id == P_UPDATE && !Updater.newVersion.isEmpty()) {
-            TextView sub = Ui.text(c, subText, 13, Ui.ACCENT, false);
-            sub.setSingleLine(true);
+        if (big || (id == P_UPDATE && !Updater.newVersion.isEmpty())) {
+            TextView sub = Ui.text(c, subText, 13, big ? Ui.MUTED : Ui.ACCENT, false);
+            sub.setMaxLines(2);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             text.addView(sub, Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
         }
         row.addView(text, Ui.weight());
 
-        row.addView(new IconView(c, IconView.CHEVRON, 0xFF6F6B82), new LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18)));
+        row.addView(new IconView(c, IconView.CHEVRON, Ui.MUTED), new LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18)));
         row.setContentDescription(TITLES[id] + ". " + subText);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { open(id); }

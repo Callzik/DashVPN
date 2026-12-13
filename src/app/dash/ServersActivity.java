@@ -275,7 +275,7 @@ public class ServersActivity extends Activity {
         autoBox.removeAllViews();
         autoBox.addView(row(c, null, pinned.isEmpty(), false));
 
-        searchBox.setVisibility(items.size() > 8 ? View.VISIBLE : View.GONE);
+        searchBox.setVisibility(items.size() > 8 || !query.isEmpty() ? View.VISIBLE : View.GONE);
         String q = query.trim().toLowerCase();
         List<Server> main = new ArrayList<>(), lte = new ArrayList<>(), offList = new ArrayList<>();
         for (Server s : items) {
@@ -414,8 +414,8 @@ public class ServersActivity extends Activity {
         FrameLayout tile = new FrameLayout(c);
         String name;
         if (s == null) {
-            name = "Авто";
-            tile.setBackground(Ui.round(c, 0x268B7CFF, 11, 0));
+            name = "Автовыбор";
+            tile.setBackground(Ui.round(c, Ui.ACCENT_TINT, 11, 0));
             tile.addView(new IconView(c, IconView.AUTO, Ui.ACCENT), new FrameLayout.LayoutParams(Ui.dp(c, 20), Ui.dp(c, 20), Gravity.CENTER));
         } else {
             String[] fl = splitFlag(title);
@@ -429,15 +429,18 @@ public class ServersActivity extends Activity {
         }
         row.addView(tile, new LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)));
 
-        TextView t = Ui.text(c, name, 16, Ui.FG, sel);
+        TextView t = Ui.text(c, name, 16, sel ? Ui.ACCENT : Ui.FG, sel);
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setPadding(Ui.dp(c, 14), 0, Ui.dp(c, 8), 0);
+        int p = s == null ? 0 : ping(s);
+        boolean compact = count > 0 && getResources().getConfiguration().screenWidthDp < 420;
         if (count > 0) {
             LinearLayout labels = new LinearLayout(c);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.addView(t);
             String detail = (isOff(s) ? "Отключено" : "Авто") + " · " + count;
+            if (compact && !isOff(s) && p != 0) detail = (p > 0 ? p + " мс" : "—") + " · " + detail;
             if (s.sub != null && !s.sub.isEmpty()) detail += " · " + s.sub;
             TextView subtitle = Ui.text(c, detail, 12, Ui.MUTED, false);
             subtitle.setSingleLine(true);
@@ -457,14 +460,14 @@ public class ServersActivity extends Activity {
             dp.rightMargin = Ui.dp(c, 10);
             row.addView(dot, dp);
         }
-        int p = s == null ? 0 : ping(s);
-        if (s != null && !isOff(s) && p != 0) row.addView(pingView(c, p));
+        if (!compact && s != null && !isOff(s) && p != 0) row.addView(pingView(c, p, true));
         if (sel) {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(Ui.dp(c, 20), Ui.dp(c, 20));
             cp.leftMargin = Ui.dp(c, 12);
             row.addView(new IconView(c, IconView.CHECK, Ui.ACCENT), cp);
         }
-        if (s != null && isOff(s)) row.setAlpha(0.4f);
+        row.setSelected(sel);
+        if (s != null && isOff(s)) row.setAlpha(0.6f);
 
         String desc = s == null ? name : title + (count > 0 ? ", в профиле: " + count : "") + (p > 0 ? ", " + p + " мс" : p < 0 ? ", не отвечает" : "");
         row.setContentDescription(desc + (now ? ", используется сейчас" : "") + (sel ? ", выбран" : ""));
@@ -487,7 +490,7 @@ public class ServersActivity extends Activity {
     }
 
     /** Signal bars and ms in the ping colour, or a red dash when the server does not answer. */
-    static View pingView(Context c, int p) {
+    static View pingView(Context c, int p, boolean units) {
         int q = quality(p);
         int fg = p < 0 || q == 1 ? Ui.BAD : q == 2 ? Ui.WARN : Ui.light ? Ui.SECOND : GOOD;
         LinearLayout l = Ui.row(c);
@@ -496,7 +499,7 @@ public class ServersActivity extends Activity {
             bp.rightMargin = Ui.dp(c, 6);
             l.addView(new Bars(c, p < 150 ? 3 : p < 400 ? 2 : 1, fg), bp);
         }
-        l.addView(Ui.text(c, p > 0 ? String.valueOf(p) : "—", 14, fg, true));
+        l.addView(Ui.text(c, p > 0 ? p + (units ? " мс" : "") : "—", 13, fg, true));
         return l;
     }
 
@@ -551,7 +554,7 @@ public class ServersActivity extends Activity {
         final EditText in = new EditText(c);
         in.setBackground(null);
         in.setHint("Поиск");
-        in.setHintTextColor(0xFF6F6B82);
+        in.setHintTextColor(Ui.MUTED);
         in.setTextColor(Ui.FG);
         in.setTextSize(16);
         in.setSingleLine(true);
