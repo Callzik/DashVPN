@@ -65,6 +65,7 @@ public class BoxVpnService extends VpnService {
     private volatile boolean stopping;
     private ScheduledExecutorService exec;
     private ScheduledFuture<?> pendingReeval;
+    private boolean pendingRetry;
     private ScheduledFuture<?> periodic;
     private ScheduledFuture<?> statusTask;
 
@@ -203,7 +204,14 @@ public class BoxVpnService extends VpnService {
     /** State writes from background tasks: ignored once the VPN was stopped. */
     private synchronized boolean setVpn(int s) {
         if (!running) return false;
-        if (s == AppState.ON) recovery.online();
+        if (s == AppState.ON) {
+            recovery.online(android.os.SystemClock.elapsedRealtime());
+            if (pendingRetry && pendingReeval != null) {
+                pendingReeval.cancel(false);
+                pendingReeval = null;
+                pendingRetry = false;
+            }
+        }
         AppState.vpn = s;
         if (s == AppState.ON && subPending) queueSubCheck();
         return true;
@@ -771,7 +779,7 @@ public class BoxVpnService extends VpnService {
             if (!setVpn(AppState.WAITING)) return;
             AppState.phase = AppState.wl == AppState.WL_NONET
                     ? "Нет интернета. Подключение после появления сети"
-                    : "Ни один сервер не отвечает. Повторная попытка через несколько секунд";
+                    : "Ни один сервер не отвечает. Повторим подключение автоматически";
         } else {
             if (!setVpn(AppState.ON)) return;
             AppState.since = System.currentTimeMillis();
@@ -1316,7 +1324,7 @@ public class BoxVpnService extends VpnService {
         if (deadCount < 2) return;
         String pin = prefs.pinned();
         Server current = byTag.get(tag);
-        if (current != null && current.inProfile(pin) && selectProfile(pin, tag)) {
+        if (Recovery.scanProfile(deadCount) && current != null && current.inProfile(pin) && selectProfile(pin, tag)) {
             clash.closeAll();
             refreshStatus();
             return;
@@ -1355,14 +1363,18 @@ public class BoxVpnService extends VpnService {
         });
         if (!running || clash != c || generation != probeGeneration || !pin.equals(prefs.pinned())) return failed == null;
         AppState.pings.putAll(delays);
+        long now = android.os.SystemClock.elapsedRealtime();
         String best = null;
         for (String tag : tags) {
             Integer d = delays.get(tag);
-            if (d != null && d > 0 && (best == null || d < delays.get(best))) best = tag;
+            if (d == null || d <= 0) continue;
+            if (best == null || (failed == null ? d < delays.get(best)
+                    : recovery.prefer(tag, d, best, delays.get(best), now))) best = tag;
         }
         if (best == null && failed != null) return false;
         String tag = best != null ? best : tags.get(0);
         c.select(ConfigBuilder.SELECTOR, tag);
+        if (failed != null) recovery.leftFailed(failed, android.os.SystemClock.elapsedRealtime());
         recovery.answered();
         AppState.log("Выбран сервер профиля: " + nameOf(tag));
         return true;
@@ -1388,7 +1400,7 @@ public class BoxVpnService extends VpnService {
                         } else {
                             clash.select(ConfigBuilder.SELECTOR, desiredGroup());
                             if (!setVpn(AppState.WAITING)) return;
-                            AppState.phase = "Ни один сервер не отвечает. Повторная попытка через несколько секунд";
+                            AppState.phase = "Ни один сервер не отвечает. Повторим подключение автоматически";
                             retryLater();
                         }
                     } else if (!applyPin(name)) {
@@ -1733,7 +1745,7 @@ public class BoxVpnService extends VpnService {
         if (AppState.vpn != AppState.WAITING) return;
         // Never postpone a network callback that is already queued.
         if (pendingReeval != null && !pendingReeval.isDone()) return;
-        scheduleReevaluate("retry", recovery.nextDelay());
+        scheduleReevaluate("retry", recovery.nextDelay(android.os.SystemClock.elapsedRealtime()));
     }
 
     private synchronized void scheduleReevaluate(final String cause, long delayMs) {
@@ -1741,11 +1753,13 @@ public class BoxVpnService extends VpnService {
         if (pendingReeval != null) pendingReeval.cancel(false);
         try {
             final int generation = probeGeneration;
+            pendingRetry = "retry".equals(cause);
             pendingReeval = exec.schedule(new Runnable() {
                 @Override public void run() {
                     synchronized (BoxVpnService.this) {
                         if (generation != probeGeneration || !running) return;
                         pendingReeval = null;
+                        pendingRetry = false;
                     }
                     if (!"retry".equals(cause) || AppState.vpn == AppState.WAITING) safeReevaluate(cause);
                 }
@@ -1768,6 +1782,10 @@ public class BoxVpnService extends VpnService {
     private void reevaluate(String cause) throws Exception {
         if (!running || clash == null) return;
         int generation = probeGeneration;
+        synchronized (this) {
+            if ("periodic".equals(cause) && AppState.vpn == AppState.WAITING
+                    && pendingReeval != null && !pendingReeval.isDone()) return;
+        }
         int prevWl = AppState.wl;
         boolean periodicCheck = "periodic".equals(cause) || "confirm".equals(cause);
         if (!probeWl(periodicCheck && AppState.vpn == AppState.ON)) return;
@@ -1858,7 +1876,7 @@ public class BoxVpnService extends VpnService {
         if (generation != probeGeneration || !running) return;
         if (used == null) {
             if (!setVpn(AppState.WAITING)) return;
-            AppState.phase = "Ни один сервер не отвечает. Повторная попытка через несколько секунд";
+            AppState.phase = "Ни один сервер не отвечает. Повторим подключение автоматически";
             AppState.changed();
             retryLater();
             return;
@@ -1912,7 +1930,8 @@ public class BoxVpnService extends VpnService {
 
     // Keep serving traffic through LTE while testing a regular outbound in isolation.
     private void checkRegularReturn(final int generation) {
-        if (loadBusy || speedBusy || !prefs.pinned().isEmpty()) return;
+        if (loadBusy || speedBusy || !prefs.pinned().isEmpty()
+                || !recovery.canOptimize(android.os.SystemClock.elapsedRealtime())) return;
         final Clash c = clash;
         final String group = ConfigBuilder.GROUP_REGULAR;
         loadBusy = true;
@@ -1969,7 +1988,8 @@ public class BoxVpnService extends VpnService {
 
     private boolean canReturn(Clash c, int generation) {
         return running && clash == c && generation == probeGeneration && AppState.vpn == AppState.ON
-                && pendingWl == WlDecision.UNKNOWN && !AppState.switching && ConfigBuilder.GROUP_LTE.equals(activeGroup)
+                && pendingWl == WlDecision.UNKNOWN && recovery.canOptimize(android.os.SystemClock.elapsedRealtime())
+                && !AppState.switching && ConfigBuilder.GROUP_LTE.equals(activeGroup)
                 && ConfigBuilder.GROUP_REGULAR.equals(desiredGroup()) && prefs.pinned().isEmpty();
     }
 
@@ -2446,6 +2466,7 @@ public class BoxVpnService extends VpnService {
         lastFasterCheck = 0;
         if (pendingReeval != null) pendingReeval.cancel(false);
         pendingReeval = null;
+        pendingRetry = false;
         frozen.clear();
         loadFails = 0;
         lastLoad = 0;

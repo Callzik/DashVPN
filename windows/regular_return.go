@@ -24,7 +24,7 @@ func regularCandidate(delays map[string]int, frozen map[string]bool, failed map[
 // The live selector stays untouched until a regular server passes a real transfer.
 func (c *Core) checkRegularReturn(g int, cl *Clash, network string) {
 	c.mu.Lock()
-	if c.loadBusy || c.speedBusy || c.speedPort <= 0 || c.gen != g || c.state != StOn || c.switching {
+	if c.loadBusy || c.speedBusy || c.speedPort <= 0 || c.gen != g || c.state != StOn || c.switching || !c.recovery.canOptimize(time.Now()) {
 		c.mu.Unlock()
 		return
 	}
@@ -81,5 +81,5 @@ func (c *Core) canReturn(g int, cl *Clash, network string) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.gen == g && c.clash == cl && c.state == StOn && !c.switching && c.hasRegular && c.activeGroup == GroupNameLTE
+	return c.gen == g && c.clash == cl && c.state == StOn && !c.switching && c.recovery.canOptimize(time.Now()) && c.hasRegular && c.activeGroup == GroupNameLTE
 }

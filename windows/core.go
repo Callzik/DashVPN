@@ -123,7 +123,7 @@ func (c *Core) setState(g int, st, phase string) bool {
 		return false
 	}
 	if st == StOn {
-		c.recovery.retryDelay = 0
+		c.recovery.online(time.Now())
 		if c.pendingRetry != nil {
 			c.pendingRetry.Stop()
 			c.pendingRetry = nil
@@ -220,6 +220,7 @@ func (c *Core) Disconnect(reason string) {
 	}
 	if c.pendingRetry != nil {
 		c.pendingRetry.Stop()
+		c.pendingRetry = nil
 	}
 	c.state, c.phase = StOff, ""
 	c.switching, c.pinging, c.pingingC = false, false, false
@@ -661,7 +662,7 @@ func (c *Core) startCore(g int) error {
 	c.setPhase(g, "Поиск самого быстрого сервера ("+c.groupLabel(group)+")")
 	working := c.ensureWorkingGroup(g, group, true)
 	if working == "" {
-		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторная попытка через несколько секунд")
+		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторим подключение автоматически")
 		c.scheduleRetry(g)
 	} else {
 		c.setState(g, StOn, "")
@@ -1000,9 +1001,22 @@ func (c *Core) scheduleRetry(g int) {
 		return
 	}
 	if c.pendingRetry != nil {
-		c.pendingRetry.Stop()
+		return
 	}
-	c.pendingRetry = time.AfterFunc(c.recovery.nextDelay(), func() { c.reevaluate(g, "retry") })
+	var timer *time.Timer
+	timer = time.AfterFunc(c.recovery.nextDelay(time.Now()), func() {
+		c.evaluationMu.Lock()
+		defer c.evaluationMu.Unlock()
+		c.mu.Lock()
+		if c.pendingRetry != timer || c.gen != g || c.state != StWaiting {
+			c.mu.Unlock()
+			return
+		}
+		c.pendingRetry = nil
+		c.mu.Unlock()
+		c.evaluate(g, "retry")
+	})
+	c.pendingRetry = timer
 }
 
 func (c *Core) pinnedTag() string {
@@ -1022,6 +1036,10 @@ func (c *Core) pinnedTag() string {
 func (c *Core) reevaluate(g int, cause string) {
 	c.evaluationMu.Lock()
 	defer c.evaluationMu.Unlock()
+	c.evaluate(g, cause)
+}
+
+func (c *Core) evaluate(g int, cause string) {
 	network := networkID()
 	if !c.current(g) {
 		return
@@ -1032,6 +1050,10 @@ func (c *Core) reevaluate(g int, cause string) {
 	}
 	c.mu.Lock()
 	waiting := c.state == StWaiting
+	if waiting && cause == "periodic" && c.pendingRetry != nil {
+		c.mu.Unlock()
+		return
+	}
 	active := c.activeGroup
 	prev := c.serverName
 	auto := c.autoTag
@@ -1115,7 +1137,7 @@ func (c *Core) reevaluate(g int, cause string) {
 		return
 	}
 	if used == "" {
-		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторная попытка через несколько секунд")
+		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторим подключение автоматически")
 		c.scheduleRetry(g)
 		return
 	}
@@ -1386,7 +1408,7 @@ func (c *Core) watchPinned(g int, cl *Clash, tag string) {
 		c.recovery.miss(tag)
 		warn = c.recovery.misses == 2
 	}
-	retry := c.recovery.misses >= 2
+	retry := scanProfile(c.recovery.misses)
 	current := c.byTag[tag]
 	c.mu.Unlock()
 	if d > 0 && current != nil && current.inProfile(c.prefs.Get().Pinned) {
@@ -1522,10 +1544,18 @@ func (c *Core) selectProfile(cl *Clash, pin, failed string) bool {
 	}
 	c.mu.Lock()
 	best := ""
+	now := time.Now()
 	for _, tag := range tags {
 		d := delays[tag]
 		c.pings[tag] = d
-		if d > 0 && (best == "" || d < delays[best]) {
+		if d <= 0 {
+			continue
+		}
+		better := best == "" || d < delays[best]
+		if failed != "" {
+			better = c.recovery.prefer(tag, d, best, delays[best], now)
+		}
+		if better {
 			best = tag
 		}
 	}
@@ -1542,6 +1572,9 @@ func (c *Core) selectProfile(cl *Clash, pin, failed string) bool {
 	}
 	c.mu.Lock()
 	c.recovery.misses = 0
+	if failed != "" {
+		c.recovery.leftFailed(failed, time.Now())
+	}
 	c.mu.Unlock()
 	c.log.Add("Выбран сервер профиля: " + c.nameOf(best))
 	return true
@@ -1574,7 +1607,7 @@ func (c *Core) Pin(name string) error {
 				if cl := c.cl(); cl != nil {
 					_ = cl.Select(Selector, grp)
 				}
-				c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторная попытка через несколько секунд")
+				c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторим подключение автоматически")
 				c.scheduleRetry(g)
 			}
 		} else if !c.applyPin(name) {

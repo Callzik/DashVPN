@@ -37,6 +37,10 @@ func (c *Core) clearFrozen() {
 }
 
 func (c *Core) resetProbesLocked() {
+	if c.pendingRetry != nil {
+		c.pendingRetry.Stop()
+		c.pendingRetry = nil
+	}
 	c.failedRegular = nil
 	c.lastNetwork = networkID()
 	c.recovery = recoveryPolicy{}
