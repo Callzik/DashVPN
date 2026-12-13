@@ -1,14 +1,14 @@
 {
   "channel": "beta",
   "android": {
-    "version": "2.12.7-beta.13",
-    "code": 83,
-    "url": "https://github.com/Callzik/DashVPN/releases/download/beta-2.12.7-beta.13/Dash-2.12.7-beta.13.apk",
-    "sha256": "a234a499ecb3bc67ec985b16a6eb22d16bfdc3dc4bebed7440dcf8846d2496c6"
+    "version": "2.12.7-beta.14",
+    "code": 84,
+    "url": "https://github.com/Callzik/DashVPN/releases/download/beta-2.12.7-beta.14/Velnori-2.12.7-beta.14.apk",
+    "sha256": "ee49871c786e7a14e410d95375ae26759f15cdcf1345a3df8541e2971f6cb0ac"
   },
   "windows": {
-    "version": "1.11.7-beta.13",
-    "url": "https://github.com/Callzik/DashVPN/releases/download/beta-2.12.7-beta.13/Dash-Windows-1.11.7-beta.13.zip",
-    "sha256": "6668e8a01058718e55284101abcbd0225f39d90dfce62006f0a7a3914adacf52"
+    "version": "1.11.7-beta.14",
+    "url": "https://github.com/Callzik/DashVPN/releases/download/beta-2.12.7-beta.14/Velnori-Windows-1.11.7-beta.14.zip",
+    "sha256": "919a8ddc990f6e3abdbed8cadefa269a076bc36f500ffd1410a1457c468a7d49"
   }
 }
