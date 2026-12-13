@@ -37,6 +37,7 @@ func (c *Core) clearFrozen() {
 }
 
 func (c *Core) resetProbesLocked() {
+	c.failedRegular = nil
 	c.lastNetwork = networkID()
 	c.recovery = recoveryPolicy{}
 	c.pings = map[string]int{}

@@ -455,7 +455,7 @@ public class BoxVpnService extends VpnService {
         if (urls.isEmpty()) throw new Exception("Добавьте ссылку на подписку");
         registerNetwork();
         Thread wl = new Thread(new Runnable() {
-            @Override public void run() { probeWl(); }
+            @Override public void run() { probeWl(false); }
         }, "wl-probe");
         wl.start();
         List<Subs.Entry> entries = savedSubs(urls);
@@ -787,7 +787,8 @@ public class BoxVpnService extends VpnService {
     /* ---------- watchdog: notice a dead server in seconds, not at the next 3-minute check ---------- */
 
     private ScheduledFuture<?> watchdog;
-    private long lastRegularTry;
+    private volatile int pendingWl = WlDecision.UNKNOWN;
+    private final Set<String> failedRegular = ConcurrentHashMap.newKeySet();
     private final Recovery recovery = new Recovery();
 
     private void watch() throws Exception {
@@ -1718,7 +1719,8 @@ public class BoxVpnService extends VpnService {
         if (!running || clash == null) return;
         int generation = probeGeneration;
         int prevWl = AppState.wl;
-        probeWl();
+        boolean periodicCheck = "periodic".equals(cause) || "confirm".equals(cause);
+        if (!probeWl(periodicCheck && AppState.vpn == AppState.ON)) return;
         if (!running || generation != probeGeneration) return;
         if (subPending && (AppState.wl == AppState.WL_OFF || AppState.vpn == AppState.ON)) queueSubCheck();
         if (AppState.wl == AppState.WL_NONET) {
@@ -1755,17 +1757,17 @@ public class BoxVpnService extends VpnService {
         String want = desiredGroup();
         String prevServer = AppState.serverName;
         boolean wasWaiting = AppState.vpn == AppState.WAITING;
+        if (periodicCheck && !wasWaiting && ConfigBuilder.GROUP_LTE.equals(activeGroup)
+                && ConfigBuilder.GROUP_REGULAR.equals(want)) {
+            checkRegularReturn(generation);
+            return;
+        }
         AppState.switching = true;
         AppState.changed();
 
         String used;
-        boolean retryRegular = !AppState.regularBlocked || !"periodic".equals(cause)
-                || System.currentTimeMillis() - lastRegularTry > 10 * 60 * 1000L;
-        if (!want.equals(activeGroup) && !retryRegular && ConfigBuilder.GROUP_LTE.equals(activeGroup)) {
-            want = activeGroup; // keep the white-list server for now
-        }
         if (autoTag != null) {
-            if ("periodic".equals(cause) && want.equals(activeGroup) && !wasWaiting) {
+            if (periodicCheck && want.equals(activeGroup) && !wasWaiting) {
                 AppState.switching = false;
                 refreshStatus(); // the watchdog looks after the speed check's server
                 return;
@@ -1787,7 +1789,6 @@ public class BoxVpnService extends VpnService {
             }
             clearAuto(activeGroup);
         }
-        if (ConfigBuilder.GROUP_REGULAR.equals(want) && !want.equals(activeGroup)) lastRegularTry = System.currentTimeMillis();
         if (!want.equals(activeGroup) || wasWaiting) {
             used = ensureWorkingGroup(want, false);
         } else {
@@ -1859,7 +1860,70 @@ public class BoxVpnService extends VpnService {
         AppState.changed();
     }
 
-    private void probeWl() {
+    // Keep serving traffic through LTE while testing a regular outbound in isolation.
+    private void checkRegularReturn(final int generation) {
+        if (loadBusy || speedBusy || !prefs.pinned().isEmpty()) return;
+        final Clash c = clash;
+        final String group = ConfigBuilder.GROUP_REGULAR;
+        loadBusy = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Map<String, Integer> delays = c.testGroup(group, 3500);
+                    String tag = WlDecision.candidate(delays, frozenNow(), failedRegular);
+                    if (tag == null || !canReturn(c, generation)) {
+                        loadBusy = false;
+                        return;
+                    }
+                    boolean loaded = Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret());
+                    exec.execute(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (pinnedTag() != null || !canReturn(c, generation)) return;
+                                long now = android.os.SystemClock.elapsedRealtime();
+                                recordQuality(tag, group, sampleKey(tag, group), loaded, delays.get(tag), now);
+                                if (!loaded) {
+                                    if (!failedRegular.add(tag)) {
+                                        failedRegular.clear();
+                                        failedRegular.add(tag);
+                                    }
+                                    AppState.log("Обычный сервер не прошёл загрузку, остаёмся на БС");
+                                    return;
+                                }
+                                c.select(ConfigBuilder.SELECTOR, tag);
+                                autoTag = tag;
+                                activeGroup = group;
+                                failedRegular.clear();
+                                lastLoadTag = tag;
+                                lastLoad = now;
+                                loadFails = 0;
+                                recovery.answered();
+                                AppState.regularBlocked = false;
+                                AppState.alive = delays.size();
+                                refreshStatus();
+                                AppState.banner("Снова доступны обычные серверы — " + nameOf(tag), 1);
+                            } catch (Exception e) {
+                                AppState.log("Возврат на обычные серверы: " + e.getMessage());
+                            } finally {
+                                loadBusy = false;
+                            }
+                        }
+                    });
+                } catch (Exception e) {
+                    loadBusy = false;
+                    if (running) AppState.log("Проверка обычных серверов: " + e.getMessage());
+                }
+            }
+        }, "regular-return").start();
+    }
+
+    private boolean canReturn(Clash c, int generation) {
+        return running && clash == c && generation == probeGeneration && AppState.vpn == AppState.ON
+                && pendingWl == WlDecision.UNKNOWN && !AppState.switching && ConfigBuilder.GROUP_LTE.equals(activeGroup)
+                && ConfigBuilder.GROUP_REGULAR.equals(desiredGroup()) && prefs.pinned().isEmpty();
+    }
+
+    private boolean probeWl(boolean ongoing) {
         int generation = probeGeneration;
         Network physical = underlying;
         if (physical == null) {
@@ -1867,7 +1931,7 @@ public class BoxVpnService extends VpnService {
             AppState.wlSkipped = AppState.wlChecking = false;
             AppState.wlDetail = "Нет сети";
             AppState.changed();
-            return;
+            return true;
         }
         if ("wifi".equals(AppState.net)) {
             // operators' white lists exist only on mobile networks: no probing on Wi-Fi
@@ -1878,18 +1942,30 @@ public class BoxVpnService extends VpnService {
             AppState.wlDetail = "На Wi-Fi не проверяются";
             if (!was) AppState.log("Wi-Fi: белые списки не проверяются");
             AppState.changed();
-            return;
+            return true;
         }
         AppState.wlSkipped = false;
         AppState.wlChecking = true;
         AppState.changed();
         WlProbe.Result r = WlProbe.run(physical);
-        if (!running || generation != probeGeneration || !physical.equals(underlying)) return;
-        AppState.wl = r.state;
+        if (!running || generation != probeGeneration || !physical.equals(underlying)) return false;
+        int next = ongoing ? WlDecision.ongoing(AppState.wl, r.state, r.foreignOk()) : r.state;
+        if (ongoing && WlDecision.confirm(AppState.wl, next, pendingWl)) {
+            pendingWl = next;
+            AppState.wlChecking = false;
+            AppState.wlDetail = "Повторная проверка через 12 секунд";
+            AppState.log("Изменение доступности сайтов — повторная проверка через 12 секунд");
+            AppState.changed();
+            scheduleReevaluate("confirm", 12000);
+            return false;
+        }
+        pendingWl = WlDecision.UNKNOWN;
+        AppState.wl = next;
         AppState.wlDetail = r.detail();
         AppState.wlChecking = false;
-        AppState.log(r.logLine());
+        AppState.log(next == r.state ? r.logLine() : "БС: ответил только один зарубежный сайт, сохраняем режим");
         AppState.changed();
+        return true;
     }
 
     /* ---------- core process ---------- */
@@ -2312,6 +2388,8 @@ public class BoxVpnService extends VpnService {
 
     private synchronized void resetProbes() {
         probeGeneration++;
+        pendingWl = WlDecision.UNKNOWN;
+        failedRegular.clear();
         recovery.reset();
         AppState.pings.clear();
         AppState.wlChecking = false;

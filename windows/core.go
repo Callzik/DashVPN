@@ -63,7 +63,7 @@ type Core struct {
 
 	activeGroup     string
 	regularBlocked  bool
-	lastRegularTry  time.Time
+	failedRegular   map[string]bool
 	recovery        recoveryPolicy
 	evaluationMu    sync.Mutex
 	lastFasterCheck time.Time
@@ -1014,8 +1014,6 @@ func (c *Core) reevaluate(g int, cause string) {
 	c.mu.Lock()
 	waiting := c.state == StWaiting
 	active := c.activeGroup
-	blocked := c.regularBlocked
-	lastTry := c.lastRegularTry
 	prev := c.serverName
 	auto := c.autoTag
 	c.mu.Unlock()
@@ -1046,8 +1044,9 @@ func (c *Core) reevaluate(g int, cause string) {
 		return
 	}
 	want := c.desiredGroup()
-	if want != active && blocked && cause == "periodic" && time.Since(lastTry) < 90*time.Second {
-		want = active // stay on white-list servers for now
+	if cause == "periodic" && !waiting && active == GroupNameLTE && want == GroupNameRegular {
+		c.checkRegularReturn(g, cl, network)
+		return
 	}
 	if auto != "" {
 		if cause == "periodic" && want == active && !waiting {
@@ -1066,11 +1065,6 @@ func (c *Core) reevaluate(g int, cause string) {
 			}
 		}
 		c.clearAuto(cl, active)
-	}
-	if want == GroupNameRegular && want != active {
-		c.mu.Lock()
-		c.lastRegularTry = time.Now()
-		c.mu.Unlock()
 	}
 	c.mu.Lock()
 	c.switching = true
