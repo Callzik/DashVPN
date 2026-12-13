@@ -83,11 +83,16 @@ final class Fetch implements Closeable {
         });
     }
 
+    static final class ClientError extends IOException {
+        ClientError(int code) { super("HTTP " + code); }
+    }
+
     /** The caller must supply a live proxy login. Never retry a restricted request directly. */
     static Fetch subscription(String url, int port, String login, java.util.Map<String, String> headers,
                               boolean allowHttp) throws Exception {
         if (login == null || login.isEmpty() || headers == null) throw new IOException("VPN не подключён");
         URL target = new URL(url);
+        allowHttp &= "http".equals(target.getProtocol());
         for (int hop = 0; hop <= 5; hop++) {
             Fetch f = proxied(target.toString(), "*/*", port, login, 15000, headers, allowHttp);
             if (f.location == null) return f;
@@ -102,10 +107,17 @@ final class Fetch implements Closeable {
     String subscriptionBody() throws IOException {
         InputStream body = "gzip".equalsIgnoreCase(responseHeader("Content-Encoding"))
                 ? new java.util.zip.GZIPInputStream(in) : in;
+        return readSubscription(body);
+    }
+
+    static String readSubscription(InputStream body) throws IOException {
         java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
-        while ((n = body.read(buf)) != -1) data.write(buf, 0, n);
+        while ((n = body.read(buf)) != -1) {
+            if (data.size() + n > 20 * 1024 * 1024) throw new IOException("Слишком большая подписка");
+            data.write(buf, 0, n);
+        }
         String result = data.toString("UTF-8");
         if (result.trim().isEmpty()) throw new IOException("Пустая подписка");
         return result;
@@ -163,6 +175,7 @@ final class Fetch implements Closeable {
                 f.location = header(h, "location");
                 return f;
             }
+            if (st.matches("4[0-9][0-9]")) throw new ClientError(Integer.parseInt(st));
             if (!st.equals("200")) throw new IOException(firstLine(h));
             String te = header(h, "transfer-encoding"), cl = header(h, "content-length");
             boolean chunked = te != null && te.toLowerCase(Locale.ROOT).contains("chunked");

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ const (
 // Core runs the cores and does what the Android BoxVpnService does: subscriptions, auto choice, watchdog.
 type Core struct {
 	quality qualityHistory
+	subMu   sync.Mutex
 	hints   startHints
 	// Notify shows a system notification (the tray balloon on Windows); nil means none.
 	Notify func(title, text string)
@@ -324,6 +326,10 @@ var httpDirect = &http.Client{Timeout: 25 * time.Second, Transport: &http.Transp
 
 // fetch returns the body, the profile-title and the subscription-userinfo header.
 func (c *Core) fetch(u string) (string, string, string, error) {
+	return c.fetchWith(u, *httpDirect)
+}
+
+func (c *Core) fetchWith(u string, client http.Client) (string, string, string, error) {
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return "", "", "", err
@@ -338,10 +344,12 @@ func (c *Core) fetch(u string) (string, string, string, error) {
 	req.Header.Set("x-ver-os", osVersion())
 	req.Header.Set("x-device-model", deviceModel())
 	req.Header.Set("x-app-version", "Dash-Windows/"+Version)
-	client := *httpDirect
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if len(via) > 5 {
 			return errors.New("слишком много перенаправлений подписки")
+		}
+		if req.URL.Scheme == "https" && next.URL.Scheme != "https" {
+			return errors.New("требуется HTTPS")
 		}
 		return c.checkSubScheme(next.URL.Scheme)
 	}
@@ -354,12 +362,18 @@ func (c *Core) fetch(u string) (string, string, string, error) {
 		return "", "", "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		return "", "", "", panelError(resp.StatusCode)
+	}
 	if resp.StatusCode != 200 {
 		return "", "", "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, (20<<20)+1))
 	if err != nil {
 		return "", "", "", err
+	}
+	if len(b) > 20<<20 {
+		return "", "", "", errors.New("слишком большая подписка")
 	}
 	if strings.TrimSpace(string(b)) == "" {
 		return "", "", "", fmt.Errorf("пустой ответ")
@@ -404,6 +418,7 @@ func (c *Core) hwid() string {
 
 // loadSubs downloads all subscriptions at once; a failing one falls back to its saved copy.
 func (c *Core) loadSubs(urls []string) []SubEntry {
+	routes := c.subscriptionRoutes()
 	res := make([]*SubEntry, len(urls))
 	var wg sync.WaitGroup
 	for i, u := range urls {
@@ -414,20 +429,27 @@ func (c *Core) loadSubs(urls []string) []SubEntry {
 		wg.Add(1)
 		go func(i int, u string) {
 			defer wg.Done()
-			body, title, info, err := c.fetch(u)
-			if title != "" {
+			body, title, info, err := c.fetchRoutes(u, routes)
+			if !routes.valid(c) || (routes.core != nil && !slices.Equal(c.prefs.Get().Subs, urls)) {
+				return
+			}
+			cache := c.prefs.Cache(u)
+			var w []string
+			parsed := ParseSub(body, &w)
+			stale := len(parsed) == 0 || stubReason(parsed) != ""
+			keepMetadata := stale && cache != ""
+			if title != "" && !keepMetadata {
 				c.prefs.Update(func(d *PrefsData) { d.Names[u] = title })
 			}
 			c.prefs.Update(func(d *PrefsData) {
 				if d.Infos == nil {
 					d.Infos = map[string]string{}
 				}
-				if _, seen := d.Infos[u]; err == nil || !seen {
+				if _, seen := d.Infos[u]; (err == nil && !keepMetadata) || !seen {
 					d.Infos[u] = info // a failed try still counts, so connecting does not wait for it every time
 				}
 			})
 			name := c.prefs.SubLabel(u)
-			cache := c.prefs.Cache(u)
 			if err != nil {
 				msg := name + ": не удалось скачать (" + err.Error() + ")"
 				if cache != "" {
@@ -437,9 +459,6 @@ func (c *Core) loadSubs(urls []string) []SubEntry {
 				c.log.Add(msg)
 				return
 			}
-			var w []string
-			parsed := ParseSub(body, &w)
-			stale := len(parsed) == 0 || stubReason(parsed) != ""
 			if stale {
 				if cache != "" {
 					c.log.Add(name + ": нет доступных серверов, используется сохранённая копия")
@@ -1215,7 +1234,7 @@ func (c *Core) loops(g int) {
 		case <-periodic.C:
 			c.reevaluate(g, "periodic")
 		case <-subs.C:
-			c.checkSub(g)
+			go c.checkSub(g)
 		}
 	}
 }
@@ -1387,6 +1406,10 @@ func (c *Core) watchPinned(g int, cl *Clash, tag string) {
 }
 
 func (c *Core) checkSub(g int) {
+	if !c.subMu.TryLock() {
+		return
+	}
+	defer c.subMu.Unlock()
 	c.remind(time.Now())
 	if !c.current(g) || time.Since(time.Unix(c.prefs.Get().SubUpdated, 0)) < subRefresh {
 		return
@@ -1400,12 +1423,19 @@ func (c *Core) checkSub(g int) {
 		return
 	}
 	entries := c.loadSubs(urls)
+	if !slices.Equal(c.prefs.Get().Subs, urls) || !c.current(g) {
+		return
+	}
+	if len(entries) != len(urls) {
+		c.log.Add("Обновлены не все подписки, сохраняем текущие серверы")
+		return
+	}
 	var warnings, stubs []string
 	fresh := c.prefs.Arrange(MergeSubs(entries, &warnings, &stubs))
 	if !c.current(g) {
 		return
 	}
-	if len(fresh) == 0 {
+	if !slices.ContainsFunc(fresh, func(s *Server) bool { return s.Group != GroupExcluded }) {
 		c.log.Add("Автообновление: подписки не скачались, повтор позже")
 		return
 	}

@@ -90,7 +90,7 @@ public class BoxVpnService extends VpnService {
     private String lastIfaceLine = "";
 
     private Prefs prefs;
-    private Clash clash;
+    private volatile Clash clash;
 
     /** Clash API of the running core, null when stopped. */
     Clash clashApi() { return running ? clash : null; }
@@ -418,9 +418,9 @@ public class BoxVpnService extends VpnService {
     private boolean subPending;
     private boolean subQueued;
 
-    /** Keep the existing tunnel up for manual refresh under mobile restrictions. */
-    synchronized boolean requestRestrictedRefresh() {
-        if (!running || AppState.wl != AppState.WL_ON || AppState.vpn != AppState.ON) return false;
+    /** Keep the existing tunnel up for a manual refresh. */
+    synchronized boolean requestSubscriptionRefresh() {
+        if (!running || AppState.vpn != AppState.ON) return false;
         queueSubCheck();
         return true;
     }
@@ -431,10 +431,11 @@ public class BoxVpnService extends VpnService {
         exec.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    safeCheckSub();
-                } finally {
-                    synchronized (BoxVpnService.this) { subQueued = false; }
+                    if (checkSub()) return;
+                } catch (Exception ignored) {
+                    AppState.log("Не удалось проверить подписки");
                 }
+                finishSubCheck();
             }
         });
     }
@@ -491,7 +492,7 @@ public class BoxVpnService extends VpnService {
             // First installation has no tunnel yet. Try the original link once.
             AppState.phase = urls.size() > 1 ? "Загрузка подписок (" + urls.size() + ")" : "Загрузка подписки";
             AppState.changed();
-            entries = loadSubs(urls, null);
+            entries = loadSubs(urls, java.util.Collections.singletonList(null), null, probeGeneration);
         }
         if (!running) return;
         if (merged == null) merged = Subs.arrange(Subs.merge(entries, warnings, stubs), prefs);
@@ -521,7 +522,7 @@ public class BoxVpnService extends VpnService {
         for (String u : urls) anyHttp |= Subs.isHttp(u);
         if (anyHttp) {
             subTask = exec.scheduleWithFixedDelay(new Runnable() {
-                @Override public void run() { safeCheckSub(); }
+                @Override public void run() { queueSubCheck(); }
             }, SUB_CHECK_EVERY_MIN, SUB_CHECK_EVERY_MIN, TimeUnit.MINUTES);
             boolean partial = !fromCache && (entries.size() != urls.size() || Subs.anyStale(entries));
             if (bootstrap || (partial && AppState.wl == AppState.WL_ON)
@@ -557,75 +558,102 @@ public class BoxVpnService extends VpnService {
      * Downloads all subscriptions at once. A link that fails (or answers with a stub while a good copy is saved)
      * falls back to its saved copy, so one broken subscription never breaks the others.
      */
-    private List<Subs.Entry> loadSubs(List<String> urls, final String vpnLogin) {
-        final List<Subs.Entry> out = java.util.Collections.synchronizedList(new ArrayList<Subs.Entry>());
-        List<Thread> threads = new ArrayList<>();
+    private List<String> subscriptionRoutes(boolean restricted, Clash c) {
+        if (c == null || AppState.vpn != AppState.ON)
+            return java.util.Collections.singletonList(restricted ? "dash" : null);
+        try {
+            String selected = c.now(ConfigBuilder.SELECTOR);
+            String current = selected;
+            String group = selected;
+            if (ConfigBuilder.GROUP_REGULAR.equals(selected) || ConfigBuilder.GROUP_LTE.equals(selected)) {
+                current = c.now(selected);
+            } else {
+                Server s = byTag.get(selected);
+                if (s == null) throw new java.io.IOException();
+                group = s.group == Server.LTE || (s.both && (prefs.pinned().startsWith("@lte:")
+                        || ConfigBuilder.GROUP_LTE.equals(activeGroup))) ? ConfigBuilder.GROUP_LTE : ConfigBuilder.GROUP_REGULAR;
+            }
+            List<String> members = c.members(group);
+            String pin = prefs.pinned();
+            Server chosen = byTag.get(current);
+            if (chosen != null && chosen.inProfile(pin)) members.retainAll(Speed.profileMembers(servers, pin));
+            return SubRoutes.plan(restricted, current, members, c.delays(), frozenNow());
+        } catch (Exception ignored) {
+            return SubRoutes.plan(restricted, "", null, null, null);
+        }
+    }
+
+    // Workers never modify preferences. Late replies cannot replace a newer subscription.
+    private List<Subs.Entry> loadSubs(List<String> urls, final List<String> routes, final Clash core,
+                                      final int generation) {
+        final ScheduledExecutorService session = exec;
+        List<Subs.Entry> out = new ArrayList<>();
+        Map<String, java.util.concurrent.FutureTask<SubRoutes.Response>> tasks = new HashMap<>();
+        long deadline = android.os.SystemClock.elapsedRealtime() + (core == null ? 30000 : 60000);
         for (final String url : urls) {
+            if (!Subs.isHttp(url) || tasks.containsKey(url)) continue;
+            java.util.concurrent.FutureTask<SubRoutes.Response> task = new java.util.concurrent.FutureTask<>(
+                    new java.util.concurrent.Callable<SubRoutes.Response>() {
+                @Override public SubRoutes.Response call() throws Exception {
+                    return SubRoutes.download(routes, !Subs.isCleartext(url), new SubRoutes.Request() {
+                        @Override public SubRoutes.Response get(String tag) throws Exception {
+                            if (!running || session != exec || (core != null && (generation != probeGeneration || core != clash
+                                    || AppState.vpn != AppState.ON || (tag == null && AppState.wl == AppState.WL_ON))))
+                                throw new InterruptedException();
+                            SubRoutes.Response r = new SubRoutes.Response();
+                            String login = tag == null ? null : tag + ":" + core.secret();
+                            int port = "dash".equals(tag) ? ConfigBuilder.PROBE_PORT : ConfigBuilder.SPEED_PORT;
+                            r.body = fetch(url, r.title, login, port);
+                            List<Server> parsed = SubParser.parse(r.body, new ArrayList<String>());
+                            if (parsed.isEmpty()) throw new java.io.IOException("Нет серверов");
+                            r.stale = stubReason(parsed) != null;
+                            if (!r.stale && tag != null && !"dash".equals(tag))
+                                AppState.log("Подписка загружена через резервный сервер");
+                            return r;
+                        }
+                    });
+                }
+            });
+            tasks.put(url, task);
+            new Thread(task, "sub-fetch").start();
+        }
+        for (String url : urls) {
+            Subs.Entry e = new Subs.Entry();
+            e.url = url;
+            e.name = Subs.label(prefs, url);
             if (!Subs.isHttp(url)) {
-                Subs.Entry e = new Subs.Entry();
-                e.url = url;
-                e.name = Subs.label(prefs, url);
-                e.body = url; // a single key or a pasted list
+                e.body = url;
                 out.add(e);
                 continue;
             }
-            Thread t = new Thread(new Runnable() {
-                @Override public void run() {
-                    Subs.Entry e = new Subs.Entry();
-                    e.url = url;
-                    try {
-                        String[] title = new String[2];
-                        String body = fetch(url, title, vpnLogin);
-                        if (!running || !prefs.subUrls().contains(url)) return;
-                        List<Server> parsed = SubParser.parse(body, new ArrayList<String>());
-                        e.stale = parsed.isEmpty() || stubReason(parsed) != null;
-                        String cache = prefs.subCache(url);
-                        if (!e.stale || cache.isEmpty()) {
-                            if (title[0] != null && !title[0].isEmpty()) prefs.subName(url, title[0]);
-                            prefs.subInfo(url, title[1] == null ? "" : title[1]);
-                        }
-                        e.name = Subs.label(prefs, url);
-                        if (e.stale && !cache.isEmpty()) {
-                            AppState.log(e.name + ": нет доступных серверов, используется сохранённая копия");
-                            body = cache;
-                        } else if (!e.stale) {
-                            prefs.subCache(url, body);
-                            AppState.log(e.name + ": подписка загружена");
-                        }
-                        e.body = body;
-                        out.add(e);
-                    } catch (Exception ex) {
-                        if (!running || !prefs.subUrls().contains(url)) return;
-                        if (!prefs.hasSubInfo(url)) prefs.subInfo(url, ""); // tried: do not hold every connect for it
-                        e.name = Subs.label(prefs, url);
-                        String cache = prefs.subCache(url);
-                        AppState.log("Не удалось скачать подписку" + (vpnLogin != null ? " через VPN" : "")
-                                + (cache.isEmpty() ? "" : ", используется сохранённая копия"));
-                        if (!cache.isEmpty()) {
-                            e.body = cache;
-                            e.stale = true;
-                            out.add(e);
-                        }
-                    }
-                }
-            }, "sub-fetch");
-            threads.add(t);
-            t.start();
-        }
-        for (Thread t : threads) {
+            SubRoutes.Response r = null;
             try {
-                t.join(30000);
-            } catch (InterruptedException ignored) {
-                break;
+                r = tasks.get(url).get(Math.max(0, deadline - android.os.SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                tasks.get(url).cancel(true);
             }
+            if (!running || session != exec || (core != null && (core != clash || generation != probeGeneration))
+                    || !prefs.subUrls().contains(url)) continue;
+            String cache = prefs.subCache(url);
+            e.stale = r == null || r.stale;
+            if (r != null && (!e.stale || cache.isEmpty())) {
+                if (r.title[0] != null && !r.title[0].isEmpty()) prefs.subName(url, r.title[0]);
+                prefs.subInfo(url, r.title[1] == null ? "" : r.title[1]);
+                e.name = Subs.label(prefs, url);
+            } else if (!prefs.hasSubInfo(url)) prefs.subInfo(url, "");
+            if (e.stale) {
+                AppState.log("Не удалось обновить подписку" + (cache.isEmpty() ? "" : ", используется сохранённая копия"));
+                if (cache.isEmpty() && r == null) continue;
+                e.body = cache.isEmpty() ? r.body : cache;
+            } else {
+                e.body = r.body;
+                prefs.subCache(url, e.body);
+                AppState.log(e.name + ": подписка загружена");
+            }
+            out.add(e);
         }
-        // keep the order the user added them in
-        List<Subs.Entry> sorted = new ArrayList<>();
-        synchronized (out) {
-            for (String u : urls) for (Subs.Entry e : out) if (e.url.equals(u)) { sorted.add(e); break; }
-        }
-        SubReminder.check(this, prefs); // fresh end dates
-        return sorted;
+        SubReminder.check(this, prefs);
+        return out;
     }
 
     private static final long SUB_RETRY_MS = 30 * 60 * 1000L;
@@ -1488,39 +1516,61 @@ public class BoxVpnService extends VpnService {
 
     /* ---------- subscription auto-update ---------- */
 
-    private void safeCheckSub() {
-        try {
-            checkSub();
-        } catch (Throwable t) {
-            AppState.log("Автообновление подписки: " + t.getMessage());
-        }
-    }
+    private synchronized void finishSubCheck() { subQueued = false; }
 
-    private void checkSub() throws Exception {
-        if (!running) return;
+    /** Returns true while a worker owns the pending refresh. */
+    private boolean checkSub() {
+        if (!running) return false;
         SubReminder.check(this, prefs);
-        if (System.currentTimeMillis() - prefs.subUpdated() < SUB_REFRESH_MS) return;
-        List<String> urls = prefs.subUrls();
+        if (System.currentTimeMillis() - prefs.subUpdated() < SUB_REFRESH_MS) return false;
+        final List<String> urls = prefs.subUrls();
         boolean anyHttp = false;
         for (String u : urls) anyHttp |= Subs.isHttp(u);
-        if (!anyHttp) return;
-        if (AppState.wl == AppState.WL_NONET) {
+        if (!anyHttp) return false;
+        final boolean restricted = AppState.wl == AppState.WL_ON;
+        final Clash core = AppState.vpn == AppState.ON ? clash : null;
+        if (AppState.wl == AppState.WL_NONET || (restricted && core == null)) {
             subPending = true;
-            return;
-        }
-        String login = null;
-        if (AppState.wl == AppState.WL_ON) {
-            if (clash == null || AppState.vpn != AppState.ON) {
-                subPending = true;
-                AppState.log("Белые списки — обновление подписки после подключения VPN");
-                return;
-            }
-            login = "dash:" + clash.secret();
-            AppState.log("Белые списки — загрузка подписки через VPN");
+            return false;
         }
         subPending = false;
-        List<Subs.Entry> entries = loadSubs(urls, login);
-        if (!running || !urls.equals(prefs.subUrls())) return;
+        final int generation = probeGeneration;
+        final ScheduledExecutorService owner = exec;
+        final List<String> routes = subscriptionRoutes(restricted, core);
+        if (!running || generation != probeGeneration) {
+            subPending = true;
+            return false;
+        }
+        if (restricted) AppState.log("Белые списки — загрузка подписки через VPN");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final List<Subs.Entry> entries = loadSubs(urls, routes, core, generation);
+                    owner.execute(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (running && owner == exec && generation == probeGeneration
+                                        && urls.equals(prefs.subUrls())) applySubscription(entries, urls);
+                            } catch (Exception ignored) {
+                                AppState.log("Не удалось применить подписки");
+                            } finally {
+                                if (owner == exec) finishSubCheck();
+                            }
+                        }
+                    });
+                } catch (Exception ignored) {
+                    if (owner == exec) finishSubCheck();
+                }
+            }
+        }, "sub-refresh").start();
+        return true;
+    }
+
+    private void applySubscription(List<Subs.Entry> entries, List<String> urls) throws Exception {
+        if (entries.size() != urls.size()) {
+            AppState.log("Обновлены не все подписки, сохраняем текущие серверы");
+            return;
+        }
         List<String> warnings = new ArrayList<>();
         List<Server> fresh = Subs.arrange(Subs.merge(entries, warnings, new ArrayList<String>()), prefs);
         if (!hasUsableServer(fresh)) {
@@ -2555,7 +2605,7 @@ public class BoxVpnService extends VpnService {
         marker.setLastModified(stamp);
     }
 
-    private String fetch(String url, String[] title, String vpnLogin) throws Exception {
+    private String fetch(String url, String[] title, String vpnLogin, int port) throws Exception {
         Map<String, String> headers = new HashMap<>();
         headers.put("User-Agent", "v2rayNG/1.10.19");
         headers.put("Accept", "*/*");
@@ -2565,7 +2615,7 @@ public class BoxVpnService extends VpnService {
         headers.put("x-device-model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
         headers.put("x-app-version", "Dash/1.7");
         if (vpnLogin != null) {
-            try (Fetch f = Fetch.subscription(url, ConfigBuilder.PROBE_PORT, vpnLogin, headers, prefs.allowHttpSubs())) {
+            try (Fetch f = Fetch.subscription(url, port, vpnLogin, headers, prefs.allowHttpSubs())) {
                 String body = f.subscriptionBody();
                 title[0] = profileTitle(f.responseHeader("profile-title"));
                 title[1] = f.responseHeader("subscription-userinfo");
@@ -2575,7 +2625,7 @@ public class BoxVpnService extends VpnService {
         URL target = new URL(url);
         for (int redirects = 0; redirects <= 5; redirects++) {
             String protocol = target.getProtocol();
-            if (!"https".equals(protocol) && !("http".equals(protocol) && prefs.allowHttpSubs())) {
+            if (!"https".equals(protocol) && !("http".equals(protocol) && Subs.isCleartext(url) && prefs.allowHttpSubs())) {
                 throw new java.io.IOException("Для подписки нужен HTTPS. HTTP можно разрешить в настройках подписок");
             }
             HttpURLConnection c = (HttpURLConnection) target.openConnection();
@@ -2592,9 +2642,12 @@ public class BoxVpnService extends VpnService {
                     target = new URL(target, location);
                     continue;
                 }
+                if (code >= 400 && code < 500) throw new Fetch.ClientError(code);
                 if (code != 200) throw new Exception("HTTP " + code);
-                String body = Clash.read(c.getInputStream());
-                if (body.trim().isEmpty()) throw new Exception("пустой ответ");
+                String body;
+                try (InputStream in = c.getInputStream()) {
+                    body = Fetch.readSubscription(in);
+                }
                 title[0] = profileTitle(c.getHeaderField("profile-title"));
                 if (title.length > 1) title[1] = c.getHeaderField("subscription-userinfo");
                 return body;

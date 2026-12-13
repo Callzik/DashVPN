@@ -5,6 +5,10 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.Collections;
 import java.util.Map;
+import java.util.List;
+import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
@@ -59,6 +63,29 @@ public class SubscriptionFetchTest {
             } catch (IOException expected) { }
             server.get(5, TimeUnit.SECONDS);
         }
+        List<String> routes = SubRoutes.plan(true, "a", Arrays.asList("a","cold","b","c","d"),
+                Collections.singletonMap("c", 30), new HashSet<>(Arrays.asList("cold")));
+        check(routes.equals(Arrays.asList("dash", "c", "b")));
+        check(SubRoutes.plan(false, "", null, null, null).equals(Arrays.asList(null, "dash")));
+        List<String> calls = new ArrayList<>();
+        SubRoutes.Response result = SubRoutes.download(routes, true, tag -> {
+            calls.add(tag);
+            if ("dash".equals(tag)) throw new IOException("timeout");
+            SubRoutes.Response r = new SubRoutes.Response();
+            r.body = "valid";
+            return r;
+        });
+        check("valid".equals(result.body) && calls.equals(Arrays.asList("dash", "c")));
+        calls.clear();
+        try {
+            SubRoutes.download(routes, true, tag -> { calls.add(tag); throw new Fetch.ClientError(429); });
+            throw new AssertionError();
+        } catch (Fetch.ClientError expected) { check(calls.size() == 1); }
+        calls.clear();
+        try {
+            SubRoutes.download(routes, false, tag -> { calls.add(tag); throw new IOException(); });
+            throw new AssertionError();
+        } catch (IOException expected) { check(calls.equals(Collections.singletonList("dash"))); }
         System.out.println("SubscriptionFetchTest passed");
     }
 }

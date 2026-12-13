@@ -269,7 +269,7 @@ func (a *API) handler() http.Handler {
 		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.SubUpdated = 0 })) {
 			return
 		}
-		a.core.Restart()
+		a.core.refreshSubscriptions()
 		writeJSON(w, true)
 	})
 	api("/api/log", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"text": a.log.Text()}) })

@@ -605,7 +605,7 @@ async function setAuto(el){const v=!el.classList.contains('on');await api('/api/
 async function setAutorun(el){if(el.dataset.busy)return;el.dataset.busy=1;const v=!el.classList.contains('on');el.classList.toggle('on',v);
   const r=await api('/api/autorun',{on:v});delete el.dataset.busy;el.classList.toggle('on',!!r.on);
   toast(r.ok?(r.on?'Dash будет запускаться вместе с Windows':'Автозапуск выключен'):r.error)}
-async function refreshSubs(){await api('/api/refresh');toast(S.state!=='off'?'Подписки обновляются, переподключение':'Подписки обновятся при подключении')}
+async function refreshSubs(){await api('/api/refresh');toast(S.state!=='off'?'Подписки обновляются':'Подписки обновятся при подключении')}
 function toggleLog(){const l=$('log'),on=l.style.display==='none';l.style.display=on?'':'none';$('logbtn').textContent=on?'Скрыть':'Показать';if(on)l.scrollTop=0}
 async function addSub(id,onb){
   const v=$(id).value.trim();
