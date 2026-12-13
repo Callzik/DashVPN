@@ -48,12 +48,12 @@ public class SettingsActivity extends Activity {
     /** Extra words the search finds a page by: what is inside it, not only its title. */
     private static final String[] KEYS = {
             "ссылка подписка ключ vless добавить удалить вставить обновить переподключить",
-            "белые списки тип сети lte wi-fi вайфай мобильная группа режим выбор",
+            "белые списки тип сети бс lte wi-fi вайфай мобильная группа режим выбор",
             "российские сайты ру рф su напрямую заблокированные обход маршруты dns днс реклама трекеры фильтр блокировка",
             "исключения приложения напрямую мимо vpn split",
             "точка доступа хотспот hotspot прокси socks http пароль логин раздать",
             "плашки порядок оформление вид главный",
-            "список серверов обычные lte не участвуют заглушка",
+            "список серверов обычные бс lte не участвуют заглушка",
             "версия бета beta обновить установить загрузка apk",
             "лог журнал ошибки диагностика скопировать поддержка",
             "уведомление остров живые уведомления live update строка состояния samsung самсунг",
@@ -802,7 +802,7 @@ public class SettingsActivity extends Activity {
         List<Server> list = Subs.arrange(Subs.merge(entries, warnings, stubs), prefs);
         for (String st : stubs) warnings.add("заглушка вместо серверов — " + st);
         StringBuilder sb = new StringBuilder();
-        String[] titles = {"Обычные", "LTE (для белых списков)", "Не участвуют"};
+        String[] titles = {"Обычные", "БС · LTE (белые списки)", "Не участвуют"};
         for (int g = 0; g < 3; g++) {
             int n = 0;
             StringBuilder part = new StringBuilder();
@@ -960,7 +960,7 @@ public class SettingsActivity extends Activity {
         modeNet.setBackground(!wl ? Ui.round(this, Ui.SURFACE, 9, Ui.LINE2) : null);
         modeWl.setTextColor(wl ? Ui.FG : Ui.MUTED);
         modeNet.setTextColor(!wl ? Ui.FG : Ui.MUTED);
-        modeHint.setText(wl ? "Белые списки → LTE" : "Мобильная сеть → LTE, Wi-Fi → обычные");
+        modeHint.setText(wl ? "Белые списки → БС · LTE" : "Мобильная сеть → БС · LTE, Wi-Fi → обычные");
     }
 
     private void reconnect() {

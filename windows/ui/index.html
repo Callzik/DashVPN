@@ -120,6 +120,10 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 .srow .mic{width:36px;height:36px;border-radius:11px}.srow .mic svg{width:20px;height:20px}
 .mrow.srow+.mrow.srow::before{left:64px}
 .srow.off{opacity:.4}
+.batchbar{display:flex;align-items:center;justify-content:space-between;margin:8px 0 0 6px;font-size:13px;font-weight:600;color:var(--muted)}
+.batch{background:transparent;color:var(--muted);padding:0;width:38px;height:40px;border-radius:12px;flex:none;font-size:20px;cursor:pointer}
+.batch:hover{color:var(--fg);background:var(--surface2)}
+.mrow.srow:has(.batch){gap:7px;padding-right:4px}
 .srow .fold{background:transparent;color:var(--muted);border:0;cursor:pointer;width:40px;height:40px;flex:none;border-radius:12px;padding:0;font-size:18px}
 .srow .fold:hover{background:var(--surface2);color:var(--fg)}
 .srow.member{padding-left:32px}
@@ -402,7 +406,11 @@ function pingPill(p){
 const AUTO_IC='<svg viewBox="0 0 24 24" fill="none" stroke="#8B7CFF" stroke-width="1.8" stroke-linejoin="round"><path d="M13 2.5 5 13.5h6.5l-1 8 8.5-11h-6.5z"/></svg>';
 const TICK='<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const openProfiles=new Set();
-function profileRows(items,pinned,section,search){
+function batchButton(batches,items,title){
+  const i=batches.push(items)-1;
+  return `<button class="batch" data-batch="${i}" aria-label="Управление группой ${esc(title)}, серверов ${items.length}" title="Изменить группу">⋯</button>`;
+}
+function profileRows(items,pinned,section,search,batches){
   const groups=new Map();
   for(const s of items){
     const id=search||!s.profileId?s:(section==='LTE'?'@lte:':'@profile:')+s.profileId;
@@ -416,7 +424,7 @@ function profileRows(items,pinned,section,search){
     const first=members.reduce((a,b)=>b.ping>0&&(a.ping<=0||b.ping<a.ping)?b:a);
     const selected=!first.off&&(pinned===id||(!open&&members.some(s=>s.name===pinned)));
     const active=!pinned&&S.state==='on'&&members.some(s=>s.name===S.server);
-    html+=srow({...first,name:id},pinned,{key,open,selected,active,count:members.length});
+    html+=srow({...first,name:id},pinned,{key,open,selected,active,count:members.length,button:batchButton(batches,members,first.profile)});
     if(open)for(const s of members)html+=srow(s,pinned,null,pinned===id);
   }
   return html;
@@ -429,7 +437,7 @@ function srow(s,pinned,profile=null,profileActive=false){
   const detail=profile?`<div class="sub ell">${s.off?'Отключено':'Авто'} · ${profile.count}${s.sub?' · '+esc(s.sub):''}</div>`:'';
   const arrow=profile?`<button class="fold" aria-expanded="${profile.open}" aria-label="${profile.open?'Свернуть':'Раскрыть'} ${esc(title)}" data-key="${esc(profile.key)}">${profile.open?'⌃':'⌄'}</button>`:'';
   return `<div class="mrow srow${sel?' sel':''}${s.off?' off':''}${!profile&&s.profileId?' member':''}" data-name="${esc(s.name)}" data-off="${s.off}" data-group="${s.group}"${tip?` title="${esc(tip)}"`:''}>${tile}
-    <div class="grow"><div class="b wrap">${esc(title)}</div>${detail}</div>${now?'<span class="live" title="Используется сейчас"></span>':''}${s.off?'':pingPill(s.ping)}${sel?TICK:''}${arrow}</div>`}
+    <div class="grow"><div class="b wrap">${esc(title)}</div>${detail}</div>${now?'<span class="live" title="Используется сейчас"></span>':''}${s.off?'':pingPill(s.ping)}${sel?TICK:''}${profile?profile.button:''}${arrow}</div>`}
 /* subscription orbit: arc = traffic spent, number = days left; amber when running out, red "!" when over, dotted when unlimited */
 const RING_COL={ok:'var(--accent)',low:'var(--warn)',over:'var(--bad)',unlimited:'var(--accent)'};
 function ringSvg(g){
@@ -446,39 +454,57 @@ async function loadServers(){
     <div class="grow b">Авто</div>${pinned?'':TICK}</div>`;
   $('srvsearchbox').style.display=list.length>8?'':'none';$('srvclear').style.display=srvQuery?'':'none';
   const q=srvQuery.trim().toLowerCase();
-  const hit=s=>!q||q.split(/\s+/).every(w=>(s.name+' '+s.sub+(s.xhttp?' xhttp':'')+(s.group==='lte'?' lte':'')).toLowerCase().includes(w));
+  const hit=s=>!q||q.split(/\s+/).every(w=>(s.name+' '+s.sub+(s.xhttp?' xhttp':'')+(s.group!=='regular'?' lte бс':'')).toLowerCase().includes(w));
   const shown=list.filter(hit);
   // a server set to "both" is listed in both groups
   const groups=[['',shown.filter(s=>!s.off&&s.group!=='lte')],['LTE',shown.filter(s=>!s.off&&s.group!=='regular')],['Отключены',shown.filter(s=>s.off)]];
   let h='';
-  for(const [name,items] of groups)if(items.length)
-    h+=(name?`<div class="glabel">${name}</div>`:'<div style="height:12px"></div>')+`<div class="mgroup">${profileRows(items,pinned,name,q)}</div>`;
+  const batches=[];
+  for(const [name,items] of groups)if(items.length){
+    const title=name==='LTE'?'БС · LTE':name||'Обычные';
+    h+=`<div class="batchbar">${title} · ${q?'найдено ':''}${items.length}${batchButton(batches,items,title)}</div><div class="mgroup">${profileRows(items,pinned,name,q,batches)}</div>`;
+  }
   if(!shown.length)h=`<div class="m" style="text-align:center;padding-top:32px">${q?'Ничего не нашлось':'Серверов пока нет'}</div>`;
   const box=$('srvlist');const sc=box.parentNode;const top=sc.scrollTop;box.innerHTML=h;sc.scrollTop=top;
+  function menu(e,items){
+    e.preventDefault();e.stopPropagation();
+    const disabled=items[0].off, prefix=disabled?'Включить · ':'';
+    const action=key=>async()=>{
+      const confirmAll=key==='off'&&items.length===list.filter(s=>!s.off).length;
+      if(confirmAll&&!confirmBox('Отключить все серверы? VPN не сможет подключиться, пока вы не включите хотя бы один сервер.'))return;
+      const targets=items.map(({name,profileId})=>({name,profileId}));
+      await api('/api/server-edit',{targets,action:key,confirmAll});
+      if(view!=="servers"){if(S.state!=="off")await api("/api/apply");return}
+      offChanged=true;loadServers();
+    };
+    const role=(key,label)=>[prefix+label,action(key),items.every(s=>s.group===key)];
+    openMenu(e.clientX,e.clientY,[role('regular','Обычные'),role('lte','БС (белые списки)'),role('both','Обе группы'),null,
+      [(disabled?'Включить':'Отключить')+' · '+items.length,action(disabled?'on':'off')]]);
+  }
+  box.querySelectorAll('.batch').forEach(btn=>{btn.onclick=btn.oncontextmenu=e=>menu(e,batches[btn.dataset.batch])});
+  const byName=new Map(list.map(s=>[s.name,s]));
   box.querySelectorAll('.srow[data-name]').forEach(el=>{
     const name=el.dataset.name,off=el.dataset.off==='true';
     const fold=el.querySelector('.fold');
     if(fold){
       fold.onclick=e=>{e.stopPropagation();const k=fold.dataset.key;if(!openProfiles.delete(k))openProfiles.add(k);loadServers()};
       el.onclick=()=>off?fold.click():pin(name,el.querySelector('.b').textContent);
+      el.oncontextmenu=e=>menu(e,batches[el.querySelector('.batch').dataset.batch]);
       return;
     }
     el.onclick=()=>off?toast('Сервер отключён. Правый клик — включить'):pin(name);
-    el.oncontextmenu=e=>{e.preventDefault();const g=el.dataset.group;
-      const role=r=>async()=>{await api('/api/role',{name,role:r});offChanged=true;loadServers()};
-      openMenu(e.clientX,e.clientY,[['Обычный',role('regular'),g==='regular'],['LTE',role('lte'),g==='lte'],['Оба',role('both'),g==='both'],null,
-        [off?'Включить':'Отключить',async()=>{await api('/api/off',{name,off:!off});offChanged=true;loadServers()}]])};
+    el.oncontextmenu=e=>menu(e,[byName.get(name)]);
   });
 }
 function clearSrvSearch(){$('srvsearch').value='';srvQuery='';loadServers()}
 async function pin(name,label=name){await api('/api/pin',{name});toast(name?'Выбран: '+label:'Автовыбор');setTimeout(poll,600);loadServers()}
-function leaveServers(){show('main');if(offChanged&&S.state!=='off'){api('/api/apply');toast('Переподключение для применения')}offChanged=false}
+function leaveServers(){show('main');if(offChanged&&S.state!=='off'){api('/api/apply').then(on=>toast(on?'Переподключение для применения':'Все серверы отключены'))}offChanged=false}
 // items: [label, fn, checked?]; null draws a separator
 function openMenu(x,y,items){const m=$('menu');m.innerHTML='';
   for(const it of items){if(!it){m.insertAdjacentHTML('beforeend','<div class="msep"></div>');continue}
     const b=document.createElement('button');b.innerHTML=`<span class="mck">${it[2]?'✓':''}</span>${esc(it[0])}`;
     b.onclick=e=>{e.stopPropagation();m.style.display='none';it[1]()};m.appendChild(b)}
-  m.style.display='block';m.style.left=Math.min(x,innerWidth-200)+'px';m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px'}
+  m.style.display='block';m.style.left=Math.max(4,Math.min(x,innerWidth-m.offsetWidth-8))+'px';m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px'}
 document.addEventListener('click',()=>$('menu').style.display='none');
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('.srow'))e.preventDefault()});
 

@@ -158,7 +158,30 @@ func (a *API) handler() http.Handler {
 		}
 		writeJSON(w, true)
 	})
-	api("/api/apply", func(w http.ResponseWriter, r *http.Request) { a.core.Restart(); writeJSON(w, true) })
+	api("/api/server-edit", func(w http.ResponseWriter, r *http.Request) {
+		var edit serverEdit
+		list := a.core.Servers()
+		if json.NewDecoder(r.Body).Decode(&edit) != nil || !edit.valid(list) {
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]string{"error": "Список серверов изменился. Откройте меню заново"})
+			return
+		}
+		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { edit.apply(d, list) })) {
+			return
+		}
+		writeJSON(w, true)
+	})
+	api("/api/apply", func(w http.ResponseWriter, r *http.Request) {
+		for _, s := range a.core.Servers() {
+			if !s.Off {
+				a.core.Restart()
+				writeJSON(w, true)
+				return
+			}
+		}
+		a.core.Disconnect("Все серверы отключены")
+		writeJSON(w, false)
+	})
 	api("/api/ping-all", func(w http.ResponseWriter, r *http.Request) { a.core.PingAll(); writeJSON(w, true) })
 	api("/api/ping-current", func(w http.ResponseWriter, r *http.Request) { a.core.PingCurrent(); writeJSON(w, true) })
 	api("/api/subs", func(w http.ResponseWriter, r *http.Request) {

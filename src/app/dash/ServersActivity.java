@@ -138,37 +138,63 @@ public class ServersActivity extends Activity {
 
     /** regular, lte or both: the user's choice, else what the subscription name says. */
     private String role(Server s) {
-        String r = roles.get(s.name);
-        if (r != null) return r;
-        return s.origGroup == Server.LTE ? "lte" : s.both ? "both" : "regular";
+        return ServerSelection.role(s, roles);
     }
 
-    /** Long press: which group the server goes to, or turn it off. */
-    private void serverMenu(final Server s) {
-        final String[] keys = {"regular", "lte", "both"};
-        String cur = role(s);
-        final boolean nowOff = isOff(s);
-        String[] items = {mark(cur, "regular") + "Обычный", mark(cur, "lte") + "LTE", mark(cur, "both") + "Оба",
-                nowOff ? "Включить" : "Отключить"};
+    private void serverMenu(final String title, final List<Server> targets) {
+        final String[] keys = {"regular", "lte", "both", isOff(targets.get(0)) ? "on" : "off"};
+        String cur = role(targets.get(0));
+        for (Server s : targets) if (!role(s).equals(cur)) cur = "";
+        boolean disabled = "on".equals(keys[3]);
+        String prefix = disabled ? "Включить · " : "";
+        String[] actions = {mark(cur, "regular") + prefix + "Обычные",
+                mark(cur, "lte") + prefix + "БС (белые списки)", mark(cur, "both") + prefix + "Обе группы",
+                disabled ? "Включить" : "Отключить"};
         new android.app.AlertDialog.Builder(this)
-                .setTitle(s.name)
-                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                .setTitle(title + (targets.size() > 1 ? " · " + targets.size() : ""))
+                .setItems(actions, new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
-                        if (w < 3) {
-                            roles.put(s.name, keys[w]);
-                            prefs.serverRole(s.name, keys[w]);
-                        } else {
-                            if (nowOff) off.remove(s.name); else off.add(s.name);
-                            prefs.offServers(off);
-                            if (!nowOff && s.name.equals(prefs.pinned())) {
-                                prefs.pinned("");
-                                AppState.pinned = "";
-                            }
-                        }
-                        update();
+                        if ("off".equals(keys[w]) && enabledCount() == targets.size()) {
+                            new android.app.AlertDialog.Builder(ServersActivity.this)
+                                    .setTitle("Отключить все серверы?")
+                                    .setMessage("VPN не сможет подключиться, пока вы не включите хотя бы один сервер.")
+                                    .setNegativeButton("Отмена", null)
+                                    .setPositiveButton("Отключить", new android.content.DialogInterface.OnClickListener() {
+                                        @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                                            applySelection(targets, "off");
+                                        }
+                                    }).show();
+                        } else applySelection(targets, keys[w]);
                     }
-                })
-                .show();
+                }).show();
+    }
+
+    private boolean selectionChanged() {
+        return !off.equals(offAtStart) || !roles.equals(rolesAtStart);
+    }
+
+    private int enabledCount() {
+        int count = 0;
+        for (Server s : items) if (!isOff(s)) count++;
+        return count;
+    }
+
+    private void applySelection(List<Server> targets, String action) {
+        String pin = ServerSelection.apply(items, targets, action, off, roles, prefs.pinned());
+        prefs.serverSelection(roles, off, pin);
+        if (pin.isEmpty()) AppState.pinned = "";
+        render();
+    }
+
+    private View more(Context c, final String title, final List<Server> targets) {
+        TextView button = Ui.text(c, "⋯", 21, Ui.MUTED, true);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(ripple());
+        button.setContentDescription("Управление группой " + title + ", серверов " + targets.size());
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { serverMenu(title, targets); }
+        });
+        return button;
     }
 
     private static String mark(String cur, String key) {
@@ -179,12 +205,13 @@ public class ServersActivity extends Activity {
     protected void onStop() {
         super.onStop();
         // turning servers on/off changes the core config: reconnect once when leaving the screen
-        if (isFinishing() && off != null && (!off.equals(offAtStart) || !roles.equals(rolesAtStart)) && AppState.vpn != AppState.OFF) {
+        if (isFinishing() && off != null && selectionChanged() && AppState.vpn != AppState.OFF) {
             offAtStart = new java.util.HashSet<>(off);
             rolesAtStart = new java.util.HashMap<>(roles);
             AppState.servers = new ArrayList<>();
             final Context app = getApplicationContext();
             VpnControl.stop(app);
+            if (enabledCount() == 0) return;
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
                 @Override public void run() {
                     try {
@@ -273,20 +300,22 @@ public class ServersActivity extends Activity {
         }
     }
 
-    private static boolean matches(Server s, String q) {
+    private boolean matches(Server s, String q) {
         if (q.isEmpty()) return true;
-        String hay = (s.name + " " + s.sub + (s.xray != null ? " xhttp" : "") + (s.origGroup == Server.LTE || s.both ? " lte" : "")).toLowerCase();
+        String hay = (s.name + " " + s.sub + (s.xray != null ? " xhttp" : "") + (!role(s).equals("regular") ? " lte бс" : "")).toLowerCase();
         for (String w : q.split("\\s+")) if (!hay.contains(w)) return false;
         return true;
     }
 
     private void group(Context c, String name, List<Server> list, String pinned, String now) {
         if (list.isEmpty()) return;
-        if (name != null) {
-            TextView label = Ui.text(c, name, 13, Ui.MUTED, true);
-            label.setPadding(Ui.dp(c, 6), Ui.dp(c, 22), 0, 0);
-            body.addView(label);
-        }
+        String section = name == null ? "Обычные" : "LTE".equals(name) ? "БС · LTE" : name;
+        if (!query.trim().isEmpty()) section += " · найдено";
+        LinearLayout bar = Ui.row(c);
+        bar.setPadding(Ui.dp(c, 6), Ui.dp(c, 8), 0, 0);
+        bar.addView(Ui.text(c, section + " · " + list.size(), 13, Ui.MUTED, true), Ui.weight());
+        bar.addView(more(c, section, list), new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 44)));
+        body.addView(bar);
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.round(c, Ui.SURFACE, 22, Ui.LINE));
@@ -317,8 +346,13 @@ public class ServersActivity extends Activity {
             final String title = first.profile;
             LinearLayout header = Ui.row(c);
             View pick = makeRow(c, first, selected, active, title, members.size());
-            pick.setOnLongClickListener(null);
-            pick.setLongClickable(false);
+            final List<Server> targets = members;
+            pick.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    serverMenu(title, targets);
+                    return true;
+                }
+            });
             final View.OnClickListener toggle = new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (!expanded.remove(key)) expanded.add(key);
@@ -330,7 +364,9 @@ public class ServersActivity extends Activity {
                     choose(pin, title);
                 }
             });
+            pick.setPadding(Ui.dp(c, 14), Ui.dp(c, 6), 0, Ui.dp(c, 6));
             header.addView(pick, Ui.weight());
+            header.addView(more(c, title, members), new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 48)));
             FrameLayout arrow = new FrameLayout(c);
             IconView icon = new IconView(c, IconView.CHEVRON, Ui.MUTED);
             icon.setRotation(open ? -90 : 90);
@@ -347,7 +383,7 @@ public class ServersActivity extends Activity {
                 addRow(c, card, child);
             }
         }
-        body.addView(card, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, name == null ? 12 : 8));
+        body.addView(card, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0));
     }
 
     private static void addRow(Context c, LinearLayout card, View item) {
@@ -441,7 +477,7 @@ public class ServersActivity extends Activity {
         if (s != null) {
             row.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
-                    serverMenu(s);
+                    serverMenu(s.name, Collections.singletonList(s));
                     return true;
                 }
             });
@@ -554,7 +590,7 @@ public class ServersActivity extends Activity {
         prefs.pinned(name);
         AppState.pinned = label;
         BoxVpnService s = BoxVpnService.instance;
-        if (s != null && AppState.vpn != AppState.OFF) s.pin(name);
+        if (s != null && AppState.vpn != AppState.OFF && !selectionChanged()) s.pin(name);
         else Toast.makeText(this, name.isEmpty() ? "Авто" : "Применится при подключении", Toast.LENGTH_SHORT).show();
         update();
     }
