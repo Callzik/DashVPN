@@ -12,6 +12,7 @@ final class RateCard extends LinearLayout {
     private final TextView value;
     private final long[] points = new long[30];
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private int count;
     private long last;
@@ -57,12 +58,22 @@ final class RateCard extends LinearLayout {
         float base = getHeight() - getPaddingBottom();
         float height = Math.min(Ui.dp(getContext(), 24), base - getChildAt(2).getBottom() - 3);
         if (height <= 0) return;
+        float step = (getWidth() - 2f * getPaddingLeft()) / (count - 1);
+        float prev = 0;
         for (int i = 0; i < count; i++) {
-            float x = getPaddingLeft() + (getWidth() - 2f * getPaddingLeft()) * i / (count - 1);
+            float x = getPaddingLeft() + step * i;
             float y = base - height * points[i] / max;
             if (i == 0) path.moveTo(x, y);
-            else path.lineTo(x, y);
+            else path.cubicTo(x - step/2, prev, x - step/2, y, x, y);
+            prev = y;
         }
         c.drawPath(path, line);
+        path.lineTo(getWidth() - getPaddingRight(), base);
+        path.lineTo(getPaddingLeft(), base);
+        path.close();
+        fill.setShader(new android.graphics.LinearGradient(0, base - height, 0, base,
+                (line.getColor() & 0xffffff) | 0x55000000, line.getColor() & 0xffffff,
+                android.graphics.Shader.TileMode.CLAMP));
+        c.drawPath(path, fill);
     }
 }

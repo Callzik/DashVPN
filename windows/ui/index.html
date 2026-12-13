@@ -29,16 +29,7 @@ h1{font-size:21px;font-weight:700;flex:1}
 
 /* hero */
 .hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:330px}
-.power{position:relative;width:250px;height:250px;cursor:pointer}
-.power .btn{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;background:var(--surface);border:1.5px solid var(--line2);display:grid;place-items:center;transition:background .3s,border-color .3s,box-shadow .3s}
-.power svg.icon{width:50px;height:50px;stroke:var(--muted);transition:stroke .3s}
-.st-connecting .btn{border-color:rgba(139,124,255,.6)}
-.st-connecting svg.icon{stroke:var(--accent)}
-.st-on .btn{background:var(--accent);border-color:var(--accent);box-shadow:0 0 60px rgba(139,124,255,.45)}
-.st-on svg.icon{stroke:var(--bg)}
-.st-waiting .btn{background:var(--warn-tint);border-color:rgba(242,181,68,.6)}
-.st-waiting svg.icon{stroke:var(--warn)}
-.power:hover .btn{filter:brightness(1.08)}
+.power{position:relative;display:grid;place-items:center}
 .brand{display:flex;align-items:center;gap:10px;flex:1}
 .word{font-size:22px;font-weight:700;letter-spacing:-.4px}
 .ibtn{width:40px;height:40px;border-radius:13px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center}
@@ -177,22 +168,41 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 #v-main{overflow-y:auto;padding-bottom:0}
 #v-main>*{flex-shrink:0}
 .hero{min-height:320px}
-.power{width:100%;height:240px;--glow:var(--accent)}
-.power.st-on{--glow:var(--ok)}
-.power.st-waiting{--glow:var(--warn)}
-#waves{width:100%;height:100%;fill:none;stroke:var(--glow);stroke-width:.8;mask-image:linear-gradient(90deg,transparent,#000 15% 85%,transparent)}
-.power .btn{width:154px;height:154px;margin:-77px;border:1px solid var(--glow);background:linear-gradient(145deg,var(--glow),#5032cd);box-shadow:0 0 56px color-mix(in srgb,var(--glow) 45%,transparent)}
-.st-on .btn{background:linear-gradient(145deg,var(--glow),#087f80)}
-.power svg.icon{stroke:white;width:60px;height:60px;stroke-width:1.75}
-.btn:before,.btn:after{content:"";position:absolute;inset:-14px;border:1px solid var(--glow);border-radius:50%;opacity:.4}
+@property --glow{syntax:"<color>";inherits:true;initial-value:#ad9aff}
+@property --shade{syntax:"<color>";inherits:true;initial-value:#5032cd}
+.power{width:100%;height:240px;--glow:var(--accent);--shade:#5032cd;transition:--glow .48s,--shade .48s}
+.power.st-on{--glow:var(--ok);--shade:#087579}
+.power.st-waiting{--glow:var(--warn);--shade:#974816}
+#waves{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--glow);stroke-width:1;mask-image:linear-gradient(90deg,transparent,#000 20% 80%,transparent);pointer-events:none}
+#waves g{transform-origin:center}
+.st-connecting #waves g{animation:swell 2.8s ease-in-out infinite alternate}
+.st-on #waves g{animation:swell 1.15s ease-in-out 2 alternate}
+#waves g+g{animation-direction:alternate-reverse}
+@keyframes swell{to{transform:translateY(-10px) scaleY(1.42)}}
+.power .btn{position:relative;display:grid;place-items:center;width:154px;height:154px;border-radius:50%;border:1px solid var(--glow);
+ background:radial-gradient(ellipse at 38% 0%,#ffffff44,transparent 58%),linear-gradient(150deg,var(--glow),var(--shade) 95%);
+ box-shadow:inset 0 2px 3px #ffffff42,inset 0 -7px 15px #16133b42,0 0 54px color-mix(in srgb,var(--glow) 42%,transparent);
+ transition:transform .19s,filter .19s}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{transform:scale(.94)}
+.btn:focus-visible{outline:2px solid var(--fg);outline-offset:6px}
+.power svg.icon{stroke:white;width:60px;height:60px;stroke-width:1.75;filter:drop-shadow(0 3px 4px #1a144944)}
+.btn:before,.btn:after,.pulse{content:"";position:absolute;inset:-14px;border:1px solid var(--glow);border-radius:50%;opacity:.4;pointer-events:none}
 .btn:after{inset:-30px;opacity:.17}
-.st-connecting .btn:before{border-top:3px solid var(--glow);border-bottom-color:transparent;animation:rotateRing 1.2s linear infinite}
+.pulse{opacity:0;inset:-2px}
+.confirm .pulse{animation:ripple .9s ease-out}
+@keyframes ripple{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.48)}}
+.st-connecting .btn:before{opacity:1;border:3px solid transparent;border-top-color:var(--glow);border-right-color:color-mix(in srgb,var(--glow) 45%,transparent);animation:rotateRing 1.15s linear infinite}
 @keyframes rotateRing{to{transform:rotate(360deg)}}
-[data-design=Minimal] #waves,[data-design=Pro] #waves,[data-design=Minimal] .meter svg{display:none}
+[data-design=Minimal] #waves,[data-design=Pro] #waves,[data-design=Minimal] .meter>svg{display:none}
 :is([data-design=Minimal],[data-design=Pro]) .btn{background:var(--surface);box-shadow:none}
-:is([data-design=Minimal],[data-design=Pro]) svg.icon{stroke:var(--glow)}
+:is([data-design=Minimal],[data-design=Pro]) svg.icon{stroke:var(--glow);filter:none}
+[data-design=Minimal] .btn:after,[data-design=Minimal] .pulse{display:none}
 [data-design=Pro] .power{background:radial-gradient(#204048 1px,transparent 1.3px) center/14px 14px}
-[data-design=Pro] .btn{width:130px;height:130px;margin:-65px;border-width:2px}
+[data-design=Pro] .btn{width:130px;height:130px;border-width:2px}
+[data-design=Pro] .btn:after{inset:-33px;opacity:.65;border:0;background:repeating-conic-gradient(var(--glow) 0 1deg,transparent 1deg 6deg);mask:radial-gradient(closest-side,transparent 91%,#000 92%)}
+[data-design=Pro] .st-on .btn{box-shadow:inset 0 0 28px #54e4c422,0 0 32px #54e4c41a}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 [data-design=Pro] :is(.meter b,.ping,.subtitle){font-family:Consolas,monospace}
 .title,.title.timer{font-size:24px;letter-spacing:-.6px}
 .timer:before{content:"";display:inline-block;background:var(--ok);width:9px;height:9px;border-radius:50%;margin:0 9px 4px 0}
@@ -224,9 +234,9 @@ nav button:first-child,nav button:hover{color:var(--accent)}
     <button class="ibtn" onclick="show('settings')" title="Настройки"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
   <div class="hero">
-    <div class="power st-off" id="power" onclick="api('/api/toggle').then(poll)" title="Подключить / отключить">
+    <div class="power st-off" id="power">
       <svg id="waves" viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <div class="btn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M17.7 6.6a8 8 0 1 1-11.4 0"/></svg></div>
+      <button class="btn" aria-label="Подключить VPN" onclick="api('/api/toggle').then(poll)"><span class="pulse"></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M17.7 6.6a8 8 0 1 1-11.4 0"/></svg></button>
     </div>
     <div class="title" id="title">Отключено</div>
     <div class="subtitle" id="subtitle"></div>
@@ -240,8 +250,8 @@ nav button:first-child,nav button:hover{color:var(--accent)}
     <span id="srvping" title="Проверить пинг" onclick="event.stopPropagation();if(S.state==='on')api('/api/ping-current').then(poll)"></span>
   </div>
   <div class="meters">
-    <div class="meter"><strong><svg viewBox="0 0 16 16"><path d="M13 3L3 13M3 4V13H12"/></svg>Загрузка</strong><div><b id="downRate">—</b> Мбит/с</div><svg viewBox="0 0 150 30" preserveAspectRatio="none"><polyline id="downLine"/></svg></div>
-    <div class="meter"><strong><svg viewBox="0 0 16 16"><path d="M3 13L13 3M4 3H13V12"/></svg>Отдача</strong><div><b id="upRate">—</b> Мбит/с</div><svg viewBox="0 0 150 30" preserveAspectRatio="none"><polyline id="upLine"/></svg></div>
+    <div class="meter"><strong><svg viewBox="0 0 16 16"><path d="M13 3L3 13M3 4V13H12"/></svg>Загрузка</strong><div><b id="downRate">—</b> Мбит/с</div><svg viewBox="0 0 150 30" preserveAspectRatio="none"><defs><linearGradient id="downFade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path id="downArea" stroke="none" fill="url(#downFade)"/><path id="downLine"/></svg></div>
+    <div class="meter"><strong><svg viewBox="0 0 16 16"><path d="M3 13L13 3M4 3H13V12"/></svg>Отдача</strong><div><b id="upRate">—</b> Мбит/с</div><svg viewBox="0 0 150 30" preserveAspectRatio="none"><defs><linearGradient id="upFade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path id="upArea" stroke="none" fill="url(#upFade)"/><path id="upLine"/></svg></div>
   </div>
   <nav>
     <button onclick="$('v-main').scrollTop=0"><svg viewBox="0 0 24 24"><path d="M3 10L12 3L21 10V21H15V14H9V21H3Z"/></svg>Главная</button>
@@ -412,7 +422,12 @@ async function poll(){
   if(!S.hasSubs && view!=='onb'){show('onb');return}
   if(S.hasSubs && view==='onb'){show('main')}
   const st=S.state;
-  $('power').className='power st-'+st;
+  const power=$('power');
+  if(!power.classList.contains('st-'+st)){
+    const confirm=power.classList.contains('st-connecting')&&st==='on';
+    power.className='power st-'+st+(confirm?' confirm':'');
+    power.querySelector('button').setAttribute('aria-label',st==='off'?'Подключить VPN':'Отключить VPN');
+  }
   const titles={off:'Отключено',connecting:'Подключение…',on:'Подключено',waiting:'Нет ответа'};
   const tl=$('title');tl.classList.toggle('timer',st==='on');
   tl.textContent=titles[st];tl.style.color=st==='waiting'?'var(--warn)':'';
@@ -675,8 +690,8 @@ for(const btn of styles)btn.onclick=async()=>{
   const design=btn.textContent;
   if(await api('/api/design',{design}))applyDesign(design);
 };
-$('waves').innerHTML=Array.from({length:18},(_,i)=>
-  `<path opacity="${.1+i*.014}" d="M0 ${84+i*4} C100 ${230-i*3} 300 ${10+i*3} 400 ${160-i*4}"/>`).join('');
+$('waves').innerHTML=[1,-1].map(sign=>'<g>'+Array.from({length:14},(_,i)=>
+  `<path opacity="${.08+i*.018}" d="M0 ${120+sign*(18+i*3)} C120 ${120-sign*(112-i*5)} 280 ${120+sign*(130-i*4)} 400 ${120-sign*(30+i*3)}"/>`).join('')+'</g>').join('');
 const historyRates={down:[],up:[]};
 let lastSample=0;
 function metrics(st){
@@ -692,8 +707,19 @@ function metrics(st){
       if(values.length>30)values.shift();
     }
     const peak=Math.max(1,...values);
-    $(key+'Line').setAttribute('points',values.map((v,i)=>
-      (150*i/Math.max(1,values.length-1))+','+(28-26*v/peak)).join(' '));
+    let path='';
+    if(values.length>1){
+      const step=150/(values.length-1);
+      let prev=28-26*values[0]/peak;
+      path='M0 '+prev;
+      for(let i=1;i<values.length;i++){
+        const y=28-26*values[i]/peak, mid=step*(i-.5);
+        path+=` C${mid} ${prev} ${mid} ${y} ${i*step} ${y}`;
+        prev=y;
+      }
+    }
+    $(key+'Line').setAttribute('d',path);
+    $(key+'Area').setAttribute('d',path?path+' V30 H0 Z':'');
   }
   if(st!=='on')lastSample=0;
   else if(sample)lastSample=now;
