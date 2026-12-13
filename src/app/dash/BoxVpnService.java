@@ -705,9 +705,13 @@ public class BoxVpnService extends VpnService {
         }, 120, 120, TimeUnit.SECONDS);
         if (working == null) retryLater();
         statusTask = exec.scheduleWithFixedDelay(new Runnable() {
+            private long lastRefresh;
             @Override public void run() {
                 try {
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (!allowBenchmark() && now - lastRefresh < 30000) return;
                     refreshStatus();
+                    lastRefresh = now;
                 } catch (Throwable ignored) {
                 }
             }
@@ -1521,7 +1525,7 @@ public class BoxVpnService extends VpnService {
         return use;
     }
 
-    /** Waits only QUICK_GRACE_MS after the first answer; the full count comes later. */
+    /** Waits at most QUICK_GRACE_MS after the first answer; the full count comes later. */
     private Map<String, Integer> quickTest(final String group) throws Exception {
         final int generation = probeGeneration;
         return clash.testGroup(group, 5000, QUICK_GRACE_MS, new Clash.Done() {
@@ -2449,35 +2453,48 @@ public class BoxVpnService extends VpnService {
     /* ---------- notification: server, time and speed; on Android 16 also a Live Update (Samsung Now Bar) ---------- */
 
     private ScheduledExecutorService ticker;
-    private long tickDown = -1, tickUp, tickAt, downRate, upRate;
+    private volatile long tickDown = -1, downRate, upRate;
     private String lastNotif = "";
 
-    /** Speed in the notification, every 2 seconds while connected. */
+    /** Sample notification speed only while the screen is active. */
     private void startTicker() {
         tickDown = -1;
         downRate = upRate = 0;
         lastNotif = "";
         liveLogged = false;
         ticker = Executors.newSingleThreadScheduledExecutor();
+        final android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
         ticker.scheduleWithFixedDelay(new Runnable() {
+            private long tickUp, tickAt;
+            private Clash previous;
+
             @Override public void run() {
+                Clash c = clash;
+                if (!running || c == null || AppState.vpn != AppState.ON || (pm != null && !pm.isInteractive())) {
+                    previous = null;
+                    tickDown = -1;
+                    return;
+                }
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (pm != null && pm.isPowerSaveMode() && previous == c && now - tickAt < 10000) return;
                 try {
-                    Clash c = clash;
-                    if (!running || c == null || AppState.vpn != AppState.ON) {
-                        tickDown = -1;
-                        return;
-                    }
                     long[] t = c.totals();
-                    long now = System.currentTimeMillis();
-                    if (tickDown >= 0 && t[0] >= tickDown && now > tickAt) {
+                    if (!running || c != clash || AppState.vpn != AppState.ON) return;
+                    now = android.os.SystemClock.elapsedRealtime();
+                    if (previous == c && tickDown >= 0 && t[0] >= tickDown && t[1] >= tickUp && now > tickAt) {
                         downRate = (t[0] - tickDown) * 1000 / (now - tickAt);
                         upRate = (t[1] - tickUp) * 1000 / (now - tickAt);
+                    } else {
+                        downRate = upRate = 0;
                     }
+                    previous = c;
                     tickDown = t[0];
                     tickUp = t[1];
                     tickAt = now;
                     updateNotification();
-                } catch (Throwable ignored) {
+                } catch (Exception ignored) {
+                    previous = null;
+                    tickDown = -1;
                 }
             }
         }, 2, 2, TimeUnit.SECONDS);

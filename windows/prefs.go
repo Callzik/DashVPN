@@ -228,3 +228,16 @@ func (p *Prefs) CachedEntries() []SubEntry {
 	}
 	return out
 }
+
+// Hot status reads should not clone the subscription list, maps and routing rules.
+func (p *Prefs) hasSubs() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.D.Subs) > 0
+}
+
+func (p *Prefs) seenVersion() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.D.SeenVer
+}

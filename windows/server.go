@@ -60,7 +60,10 @@ func (a *API) handler() http.Handler {
 	}
 	api("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		var news []string
-		if seen := a.prefs.Get().SeenVer; seen != Version {
+		if r.URL.Query().Get("traffic") == "1" {
+			a.core.requestTraffic()
+		}
+		if seen := a.prefs.seenVersion(); seen != Version {
 			news = whatsNew(seen)
 		}
 		writeJSON(w, map[string]any{"s": a.core.View(), "update": a.upd.View(), "news": news})

@@ -95,7 +95,8 @@ type Core struct {
 	crashes            []time.Time
 
 	// traffic through the tunnel, bytes per second, for the main screen
-	downRate, upRate int64
+	traffic       trafficMeter
+	windowVisible func() bool
 }
 
 func NewCore(prefs *Prefs, dataDir, binDir, ruleDir string, log *Log) *Core {
@@ -277,7 +278,7 @@ func (c *Core) boot(g int) error {
 		return err
 	}
 	go c.loops(g)
-	go c.traffic(g)
+
 	c.mu.Lock()
 	waiting := c.gen == g && c.state == StWaiting
 	c.mu.Unlock()
@@ -914,7 +915,7 @@ func (c *Core) ensureWorkingGroup(g int, group string, initial bool) string {
 	return use
 }
 
-// quickTest waits only 1.5 s after the first answer; the full count comes later.
+// quickTest waits at most 1.5 s after the first answer; the full count comes later.
 func (c *Core) quickTest(g int, cl *Clash, group string) map[string]int {
 	network := networkID()
 	return cl.TestGroupQuick(group, 5000, 1500*time.Millisecond, func(all map[string]int) {
@@ -1221,52 +1222,6 @@ func (c *Core) loops(g int) {
 		case <-subs.C:
 			c.checkSub(g)
 		}
-	}
-}
-
-// traffic samples the core's byte counters once a second while the run is current.
-func (c *Core) traffic(g int) {
-	c.mu.Lock()
-	stop := c.stopCh
-	c.mu.Unlock()
-	if stop == nil {
-		return
-	}
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	defer func() {
-		c.mu.Lock()
-		if c.gen == g {
-			c.downRate, c.upRate = 0, 0
-		}
-		c.mu.Unlock()
-	}()
-	var lastD, lastU int64 = -1, -1
-	for {
-		select {
-		case <-stop:
-			return
-		case <-t.C:
-		}
-		cl := c.cl()
-		if cl == nil {
-			continue
-		}
-		d, u, ok := cl.Totals()
-		if !ok {
-			lastD, lastU = -1, -1
-			continue
-		}
-		var dr, ur int64
-		if lastD >= 0 && d >= lastD && u >= lastU {
-			dr, ur = d-lastD, u-lastU
-		}
-		lastD, lastU = d, u
-		c.mu.Lock()
-		if c.gen == g {
-			c.downRate, c.upRate = dr, ur
-		}
-		c.mu.Unlock()
 	}
 }
 
@@ -1711,10 +1666,10 @@ func (c *Core) View() StateView {
 	v := StateView{State: c.state, Phase: c.phase, Error: c.errMsg, Server: c.serverName, Ping: c.ping,
 		Alive: c.alive, Group: c.group, Pinned: c.pinned, Switching: c.switching, RegularBlocked: c.regularBlocked,
 		PingingCurrent: c.pingingC, Pinging: c.pinging, Summary: c.lastServers, Version: Version,
-		HasSubs: len(c.prefs.Get().Subs) > 0}
+		HasSubs: c.prefs.hasSubs()}
 	if c.state == StOn {
 		v.Since = c.since.Unix()
-		v.Down, v.Up = c.downRate, c.upRate
+		v.Down, v.Up = c.traffic.rates(c.clash, time.Now())
 	}
 	if c.banner != "" && time.Since(c.bannerAt) < 7*time.Second && c.state != StOff {
 		v.Banner, v.BannerTone = c.banner, c.bannerTone

@@ -354,7 +354,8 @@ function rate(b){b=b||0;return b<1024?b+' Б/с':b<1048576?Math.round(b/1024)+' 
 function pc(p){return p<300?'good':p<400?'mid':'bad'}
 
 async function poll(){
-  let R;try{R=await api('/api/state')}catch(e){return}
+  if(document.hidden)return;
+  let R;try{R=await api(view==='main'?'/api/state?traffic=1':'/api/state')}catch(e){return}
   S=R.s;const U=R.update||{};
   showNews(R.news);
   $('ver2').textContent='версия '+S.version;$('ver3').textContent='Dash '+S.version;
@@ -741,8 +742,9 @@ async function updAction(){
   if(UPD.version){await api('/api/update/install');poll()}else checkUpd(UPD.beta)
 }
 async function checkUpd(beta){renderUpdate(await api('/api/update/check',{beta}))}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 show('main');poll();setInterval(poll,1000);
-setInterval(()=>{if(view==='spage'&&page==='log')api('/api/log').then(r=>$('log').textContent=r.text||'Пока пусто')},3000);
+setInterval(()=>{if(!document.hidden&&view==='spage'&&page==='log')api('/api/log').then(r=>$('log').textContent=r.text||'Пока пусто')},3000);
 </script>
 </body>
 </html>

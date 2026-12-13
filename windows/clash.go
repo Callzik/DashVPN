@@ -168,7 +168,7 @@ func (c *Clash) TestGroup(group string, timeoutMs int) map[string]int {
 	return res
 }
 
-// TestGroupQuick returns grace after the first answer instead of waiting for silent members to time out.
+// TestGroupQuick waits up to grace after the first answer instead of waiting for silent members to time out.
 // The rest keep testing (their results still reach the core) and done, if not nil, gets the full result.
 func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration, done func(map[string]int)) map[string]int {
 	res := map[string]int{}
@@ -182,7 +182,7 @@ func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration,
 		}
 		return out
 	}
-	first, all := make(chan struct{}), make(chan struct{})
+	first, all := make(chan int, 1), make(chan struct{})
 	var once sync.Once
 	go func() {
 		c.TestTags(c.Members(group), timeoutMs, func(tag string, d int) {
@@ -190,7 +190,7 @@ func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration,
 				mu.Lock()
 				res[tag] = d
 				mu.Unlock()
-				once.Do(func() { close(first) })
+				once.Do(func() { first <- d })
 			}
 		})
 		close(all)
@@ -200,7 +200,10 @@ func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration,
 	}()
 	select {
 	case <-all:
-	case <-first:
+	case delay := <-first:
+		if delay <= 250 {
+			grace = min(grace, 350*time.Millisecond)
+		}
 		select {
 		case <-all:
 		case <-time.After(grace):
