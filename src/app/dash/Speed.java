@@ -248,9 +248,20 @@ public final class Speed {
         return result;
     }
 
-    /** The SPARES best members by ping that answer and are not in skip. */
+    static List<String> profileMembers(List<Server> servers, String pin) {
+        List<String> tags = new ArrayList<>();
+        for (Server s : servers) if (s.inProfile(pin)) tags.add(s.tag);
+        return tags;
+    }
+
+    /** A missing delay can mean the ping site failed. Require a download before switching. */
     static List<String> spares(List<String> members, Map<String, Integer> delays, Set<String> skip) {
-        return best(members, delays, skip, SPARES);
+        List<String> out = best(members, delays, skip, SPARES);
+        for (String tag : members) {
+            if (out.size() == SPARES) break;
+            if (delays.getOrDefault(tag, 0) <= 0 && !skip.contains(tag)) out.add(tag);
+        }
+        return out;
     }
 
     /** The n best members by ping that answer and are not in skip. */

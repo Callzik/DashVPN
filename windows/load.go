@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -48,6 +49,7 @@ func (c *Core) resetProbesLocked() {
 // failures in a row the server is left out for a while and traffic moves to the best server that passes the
 // same check.
 func (c *Core) maybeLoadCheck(g int, tag string) {
+	pin := c.prefs.Get().Pinned
 	network := networkID()
 	c.mu.Lock()
 	if c.lastNetwork != network && c.gen == g {
@@ -55,6 +57,16 @@ func (c *Core) maybeLoadCheck(g int, tag string) {
 		c.lastNetwork = network
 	}
 	group, delay := c.activeGroup, c.ping
+	if pin != "" {
+		if current := c.byTag[tag]; current == nil || !current.inProfile(pin) {
+			c.mu.Unlock()
+			return
+		}
+		group = GroupNameRegular
+		if strings.HasPrefix(pin, "@lte:") {
+			group = GroupNameLTE
+		}
+	}
 	key := c.byTag[tag].qualityKey(network, group)
 	port := c.speedPort
 	ok := c.gen == g && c.state == StOn && !c.loadBusy && !c.speedBusy && port > 0 &&
@@ -67,11 +79,11 @@ func (c *Core) maybeLoadCheck(g int, tag string) {
 	}
 	c.mu.Unlock()
 	if ok {
-		go c.loadCheck(g, port, group, tag, network, delay)
+		go c.loadCheck(g, port, group, tag, network, pin, delay)
 	}
 }
 
-func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
+func (c *Core) loadCheck(g, port int, group, tag, network, pin string, delay int) {
 	defer func() {
 		c.mu.Lock()
 		c.loadBusy = false
@@ -85,7 +97,7 @@ func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
 	// urltest can return to a stalled server because it still answers pings.
 	if !c.frozenNow()[tag] {
 		loaded := LoadOK(port, tag, cl.secret)
-		if network != networkID() {
+		if network != networkID() || c.prefs.Get().Pinned != pin {
 			return
 		}
 		c.mu.Lock()
@@ -112,12 +124,26 @@ func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
 		c.freeze(tag)
 	}
 	best := ""
-	for _, t := range spares(cl.Members(group), cl.Delays(), c.frozenNow()) {
-		if !c.current(g) {
+	var members []string
+	if pin == "" {
+		members = cl.Members(group)
+	} else {
+		c.mu.Lock()
+		for _, s := range c.servers {
+			if s.inProfile(pin) {
+				members = append(members, s.Tag)
+			}
+		}
+		c.mu.Unlock()
+	}
+	skip := c.frozenNow()
+	skip[tag] = true
+	for _, t := range spares(members, cl.Delays(), skip) {
+		if !c.current(g) || network != networkID() || c.prefs.Get().Pinned != pin {
 			return
 		}
 		passed := LoadOK(port, t, cl.secret)
-		if network != networkID() {
+		if network != networkID() || c.prefs.Get().Pinned != pin {
 			return
 		}
 		c.mu.Lock()
@@ -135,12 +161,16 @@ func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
 	}
 	c.mu.Lock()
 	inUse := c.autoTag
-	still := c.gen == g && c.clash == cl && c.lastLoadTag == tag && c.state == StOn && !c.switching && c.activeGroup == group
+	still := c.gen == g && c.clash == cl && c.lastLoadTag == tag && c.state == StOn && !c.switching && (pin != "" || c.activeGroup == group)
 	c.mu.Unlock()
-	if inUse == "" {
+	if pin != "" {
+		inUse = c.pinnedTag()
+	} else if c.pinnedTag() != "" {
+		return
+	} else if inUse == "" {
 		inUse = cl.Now(group)
 	}
-	if !still || network != networkID() || c.pinnedTag() != "" || inUse != tag {
+	if !still || network != networkID() || c.prefs.Get().Pinned != pin || inUse != tag || !c.current(g) || c.cl() != cl {
 		return
 	}
 	if best == "" {
@@ -151,7 +181,14 @@ func (c *Core) loadCheck(g, port int, group, tag, network string, delay int) {
 		return
 	}
 	c.mu.Lock()
-	c.autoTag, c.recovery.misses = best, 0
+	if c.gen != g || c.clash != cl || c.state != StOn {
+		c.mu.Unlock()
+		return
+	}
+	if pin == "" {
+		c.autoTag = best
+	}
+	c.recovery.misses = 0
 	// Do not download the same file again on the next watchdog tick.
 	c.lastLoadTag, c.lastLoad, c.loadFails = best, time.Now(), 0
 	c.quality.record(c.byTag[best].qualityKey(network, group), true, 0, c.lastLoad)

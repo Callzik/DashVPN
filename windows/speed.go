@@ -215,9 +215,18 @@ func speedPicks(members []string, delays map[string]int, cur string, skip map[st
 	return alive
 }
 
-// spares: the spareCount best members of a group by ping that answer and are not in skip.
+// A missing delay can mean the ping site failed. Require an actual download before switching.
 func spares(members []string, delays map[string]int, skip map[string]bool) []string {
-	return bestByPing(members, delays, skip, spareCount)
+	out := bestByPing(members, delays, skip, spareCount)
+	for _, tag := range members {
+		if len(out) == spareCount {
+			break
+		}
+		if delays[tag] <= 0 && !skip[tag] {
+			out = append(out, tag)
+		}
+	}
+	return out
 }
 
 // bestByPing: the n best members of a group by ping that answer and are not in skip.

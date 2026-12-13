@@ -71,4 +71,8 @@ func TestProfileChoice(t *testing.T) {
 	if !c.selectProfile(c.clash, pin, "b") || choice() != "a" {
 		t.Fatal("should replace failed server inside profile")
 	}
+	c.freeze("b")
+	if c.selectProfile(c.clash, pin, "a") || choice() != "" {
+		t.Fatal("returned to stalled member on ping failure")
+	}
 }

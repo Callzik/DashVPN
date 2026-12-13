@@ -1375,6 +1375,9 @@ func (c *Core) watchPinned(g int, cl *Clash, tag string) {
 	retry := c.recovery.misses >= 2
 	current := c.byTag[tag]
 	c.mu.Unlock()
+	if d > 0 && current != nil && current.inProfile(c.prefs.Get().Pinned) {
+		c.maybeLoadCheck(g, tag)
+	}
 	if retry && current != nil {
 		pin := c.prefs.Get().Pinned
 		if current.inProfile(pin) && c.selectProfile(cl, pin, tag) {
@@ -1466,10 +1469,14 @@ func (c *Core) applyPin(name string) bool {
 
 // Limit failover to the chosen profile. Keep the pin when all its members are offline.
 func (c *Core) selectProfile(cl *Clash, pin, failed string) bool {
+	var skip map[string]bool
+	if failed != "" {
+		skip = c.frozenNow()
+	}
 	c.mu.Lock()
 	var tags []string
 	for _, s := range c.servers {
-		if s.inProfile(pin) && s.Tag != failed {
+		if s.inProfile(pin) && s.Tag != failed && !skip[s.Tag] {
 			tags = append(tags, s.Tag)
 		}
 	}

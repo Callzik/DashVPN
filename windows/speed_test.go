@@ -23,10 +23,10 @@ func TestSpeedPicks(t *testing.T) {
 	if got := speedPicks(members, delays, "srv2", map[string]bool{"srv5": true}); !reflect.DeepEqual(got, []string{"srv2", "srv3", "srv1"}) {
 		t.Fatalf("stalled server left out: %v", got)
 	}
-	if got := spares(members, delays, map[string]bool{"srv5": true, "srv2": true}); !reflect.DeepEqual(got, []string{"srv3", "srv1"}) {
+	if got := spares(members, delays, map[string]bool{"srv5": true, "srv2": true}); !reflect.DeepEqual(got, []string{"srv3", "srv1", "srv4"}) {
 		t.Fatalf("spares skip the stalled and the current: %v", got)
 	}
-	if got := spares(members, delays, map[string]bool{"srv1": true, "srv2": true, "srv3": true, "srv5": true}); len(got) != 0 {
+	if got := spares(members, delays, map[string]bool{"srv1": true, "srv2": true, "srv3": true, "srv4": true, "srv5": true}); len(got) != 0 {
 		t.Fatalf("no spares: %v", got)
 	}
 }

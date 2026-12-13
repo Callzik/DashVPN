@@ -919,7 +919,12 @@ public class BoxVpnService extends VpnService {
     private void maybeLoadCheck(final String tag) {
         if (loadBusy || speedBusy) return;
         long now = android.os.SystemClock.elapsedRealtime();
-        final String key = sampleKey(tag, activeGroup);
+        final String pin = prefs.pinned();
+        Server current = byTag.get(tag);
+        if (!pin.isEmpty() && (current == null || !current.inProfile(pin))) return;
+        final String group = pin.isEmpty() ? activeGroup :
+                (pin.startsWith("@lte:") ? ConfigBuilder.GROUP_LTE : ConfigBuilder.GROUP_REGULAR);
+        final String key = sampleKey(tag, group);
         if (tag.equals(lastLoadTag) && loadFails == 0 && now - lastLoad < quality.interval(key, now)) return;
         final int generation = probeGeneration;
         final int delay = AppState.ping;
@@ -928,11 +933,11 @@ public class BoxVpnService extends VpnService {
         lastLoadTag = tag;
         loadBusy = true;
         final Clash c = clash;
-        final String group = activeGroup;
+        final List<String> profile = pin.isEmpty() ? null : Speed.profileMembers(servers, pin);
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    loadCheck(c, group, tag, key, generation, delay);
+                    loadCheck(c, group, tag, key, generation, delay, pin, profile);
                 } catch (Throwable t) {
                     AppState.log("Проверка загрузки: " + t.getMessage());
                 } finally {
@@ -942,12 +947,12 @@ public class BoxVpnService extends VpnService {
         }, "load-check").start();
     }
 
-    private void loadCheck(final Clash c, final String group, final String tag, String key, final int generation, int delay) throws Exception {
+    private void loadCheck(final Clash c, final String group, final String tag, String key, final int generation, int delay, String pin, List<String> profile) throws Exception {
         final String name = nameOf(tag);
         // urltest can return to a stalled server because it still answers pings.
         if (!frozenNow().contains(tag)) {
             boolean loaded = Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret());
-            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag)) return;
+            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag) || !pin.equals(prefs.pinned())) return;
             quality.record(key, loaded, delay, android.os.SystemClock.elapsedRealtime());
             if (loaded) {
                 loadFails = 0;
@@ -959,10 +964,13 @@ public class BoxVpnService extends VpnService {
             frozen.put(tag, System.currentTimeMillis() + FROZEN_MS);
         }
         String pick = null;
-        for (String t : Speed.spares(c.members(group), c.delays(), frozenNow())) {
-            if (!running || c != clash) return;
+        List<String> members = profile == null ? c.members(group) : profile;
+        Set<String> skip = frozenNow();
+        skip.add(tag);
+        for (String t : Speed.spares(members, c.delays(), skip)) {
+            if (!running || c != clash || generation != probeGeneration || !pin.equals(prefs.pinned())) return;
             boolean passed = Speed.loads(ConfigBuilder.SPEED_PORT, t, c.secret());
-            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag)) return;
+            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag) || !pin.equals(prefs.pinned())) return;
             if (passed) {
                 pick = t;
                 break;
@@ -974,7 +982,7 @@ public class BoxVpnService extends VpnService {
         exec.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    if (generation == probeGeneration) applyLoadPick(c, group, tag, name, best);
+                    if (generation == probeGeneration) applyLoadPick(c, group, tag, name, best, pin);
                 } catch (Throwable t) {
                     AppState.log("Проверка загрузки: " + t.getMessage());
                 }
@@ -982,17 +990,21 @@ public class BoxVpnService extends VpnService {
         });
     }
 
-    private void applyLoadPick(Clash c, String group, String tag, String name, String best) throws Exception {
+    private void applyLoadPick(Clash c, String group, String tag, String name, String best, String pin) throws Exception {
         if (!running || c != clash || AppState.vpn != AppState.ON || AppState.switching
-                || !group.equals(activeGroup) || pinnedTag() != null) return;
-        String inUse = autoTag != null ? autoTag : c.now(group);
-        if (!tag.equals(inUse) || !tag.equals(lastLoadTag)) return;
+                || !pin.equals(prefs.pinned())) return;
+        String inUse = pinnedTag();
+        if (pin.isEmpty()) {
+            if (!group.equals(activeGroup) || inUse != null) return;
+            inUse = autoTag != null ? autoTag : c.now(group);
+        }
+        if (!tag.equals(inUse) || !tag.equals(lastLoadTag) || !pin.equals(prefs.pinned())) return;
         if (best == null) {
             AppState.banner("Сервер " + name + " почти не пропускает трафик, замены не нашлось", 2);
             return;
         }
         c.select(ConfigBuilder.SELECTOR, best);
-        autoTag = best;
+        if (pin.isEmpty()) autoTag = best;
         recovery.answered();
         // The spare has just passed the same download check.
         lastLoadTag = best;
@@ -1231,6 +1243,8 @@ public class BoxVpnService extends VpnService {
         if (d > 0) {
             recovery.answered();
             AppState.ping = d;
+            Server selected = byTag.get(tag);
+            if (selected != null && selected.inProfile(prefs.pinned())) maybeLoadCheck(tag);
             AppState.changed();
             return;
         }
@@ -1265,9 +1279,10 @@ public class BoxVpnService extends VpnService {
     private boolean selectProfile(String pin, String failed) throws Exception {
         final Clash c = clash;
         final int generation = probeGeneration;
-        List<String> tags = new ArrayList<>();
-        for (Server s : servers) {
-            if (s.inProfile(pin) && !s.tag.equals(failed)) tags.add(s.tag);
+        List<String> tags = Speed.profileMembers(servers, pin);
+        if (failed != null) {
+            tags.remove(failed);
+            tags.removeAll(frozenNow());
         }
         if (tags.isEmpty()) return false;
         final Map<String, Integer> delays = new ConcurrentHashMap<>();

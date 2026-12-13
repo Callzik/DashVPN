@@ -24,9 +24,22 @@ public final class SpeedTest {
         check(Speed.picks(members, d, "srv4").equals(Arrays.asList("srv5", "srv2", "srv3", "srv1", "srv4")), "current added");
         Set<String> frozen = new HashSet<>(Arrays.asList("srv5"));
         check(Speed.picks(members, d, "srv2", frozen).equals(Arrays.asList("srv2", "srv3", "srv1")), "stalled server left out");
-        check(Speed.spares(members, d, new HashSet<>(Arrays.asList("srv5", "srv2"))).equals(Arrays.asList("srv3", "srv1")),
+        check(Speed.spares(members, d, new HashSet<>(Arrays.asList("srv5", "srv2"))).equals(Arrays.asList("srv3", "srv1", "srv4")),
                 "spares skip the stalled and the current");
         check(Speed.spares(members, d, new HashSet<>(members)).isEmpty(), "no spares");
+
+        Server a = new Server(), b = new Server(), other = new Server(), off = new Server();
+        a.tag = "a"; b.tag = "b"; other.tag = "other"; off.tag = "off";
+        a.profileId = b.profileId = off.profileId = "fi";
+        other.profileId = "other";
+        a.both = true; b.group = Server.LTE; off.group = Server.EXCLUDED;
+        List<Server> servers = Arrays.asList(a, b, other, off);
+        check(Speed.profileMembers(servers, "@profile:fi").equals(Arrays.asList("a")), "regular scope");
+        List<String> lte = Speed.profileMembers(servers, "@lte:fi");
+        check(lte.equals(Arrays.asList("a", "b")), "LTE scope excludes disabled and other profiles");
+        check(Speed.spares(lte, d, new HashSet<>(Arrays.asList("a"))).equals(Arrays.asList("b")),
+                "try an unmeasured spare within the profile");
+        check(Speed.profileMembers(servers, "a").isEmpty(), "manual choice has no spares");
 
         Map<String, Integer> many = new HashMap<>();
         List<String> all = new java.util.ArrayList<>();
