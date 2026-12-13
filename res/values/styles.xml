@@ -2,7 +2,7 @@
 <resources>
     <color name="bg">#FF0B0B0F</color>
     <color name="accent">#FF8B7CFF</color>
-    <color name="icon_bg">#FF0B0B0C</color>
+    <color name="icon_bg">#FF17152B</color>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:colorPrimary">@color/bg</item>

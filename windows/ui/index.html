@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dash</title>
+<title>Velnori VPN</title>
 <style>
 :root{
   --bg:#0B0B0F;--surface:#13121A;--surface2:#1C1A26;--line:#24222E;--line2:#34313F;
@@ -12,11 +12,10 @@
 }
 *{box-sizing:border-box;margin:0;padding:0}
 /* Windows has no flag emoji: draw them from Twemoji Country Flags (twemoji CC-BY 4.0, font from country-flag-emoji-polyfill, MIT) */
-@font-face{font-family:"Dash Flags";src:url(flags.woff2) format("woff2");unicode-range:U+1F1E6-1F1FF,U+1F3F4,U+E0062-E0063,U+E0065,U+E0067,U+E006C,U+E006E,U+E0073-E0074,U+E0077,U+E007F;font-display:block}
-html,body{height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 "Dash Flags","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-user-select:none;user-select:none;overflow:hidden}
+@font-face{font-family:"Velnori VPN Flags";src:url(flags.woff2) format("woff2");unicode-range:U+1F1E6-1F1FF,U+1F3F4,U+E0062-E0063,U+E0065,U+E0067,U+E006C,U+E006E,U+E0073-E0074,U+E0077,U+E007F;font-display:block}
+html,body{height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 "Velnori VPN Flags",Manrope,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-user-select:none;user-select:none;overflow:hidden}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 input{font:inherit}
-#stars{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 .view{position:absolute;inset:0;display:none;flex-direction:column;padding:18px 18px 16px;overflow:hidden}
 .view.on{display:flex}
 .top{display:flex;align-items:center;gap:10px;min-height:40px}
@@ -31,20 +30,12 @@ h1{font-size:21px;font-weight:700;flex:1}
 /* hero */
 .hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:330px}
 .power{position:relative;width:250px;height:250px;cursor:pointer}
-.power canvas{position:absolute;inset:0;width:250px;height:250px;pointer-events:none}
 .power .btn{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;background:var(--surface);border:1.5px solid var(--line2);display:grid;place-items:center;transition:background .3s,border-color .3s,box-shadow .3s}
 .power svg.icon{width:50px;height:50px;stroke:var(--muted);transition:stroke .3s}
 .st-connecting .btn{border-color:rgba(139,124,255,.6)}
 .st-connecting svg.icon{stroke:var(--accent)}
 .st-on .btn{background:var(--accent);border-color:var(--accent);box-shadow:0 0 60px rgba(139,124,255,.45)}
 .st-on svg.icon{stroke:var(--bg)}
-/* nebula behind the button while connected */
-#nebula{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity 1.2s;
-  background:radial-gradient(260px 260px at var(--nx,50%) var(--ny,40%),rgba(139,124,255,.28),transparent),
-  radial-gradient(180px 180px at calc(var(--nx,50%) - 90px) calc(var(--ny,40%) + 80px),rgba(90,60,200,.22),transparent),
-  radial-gradient(150px 150px at calc(var(--nx,50%) + 110px) calc(var(--ny,40%) - 60px),rgba(200,120,255,.14),transparent),
-  radial-gradient(170px 170px at calc(var(--nx,50%) + 40px) calc(var(--ny,40%) + 170px),rgba(70,90,220,.15),transparent)}
-#nebula.on{opacity:1}
 .st-waiting .btn{background:var(--warn-tint);border-color:rgba(242,181,68,.6)}
 .st-waiting svg.icon{stroke:var(--warn)}
 .power:hover .btn{filter:brightness(1.08)}
@@ -61,13 +52,12 @@ h1{font-size:21px;font-weight:700;flex:1}
 .title{font-size:32px;font-weight:700;letter-spacing:-1px;margin-top:10px}
 .subtitle{color:var(--muted);margin-top:4px;text-align:center;min-height:21px;max-width:360px}
 .title.timer{font-size:36px;font-variant-numeric:tabular-nums}
-.speed{display:flex;gap:22px;justify-content:center;font-family:Consolas,"Cascadia Mono",monospace;font-size:14px}.speed b{color:var(--fg);font-weight:600}
 .scard{background:rgba(19,18,26,.82);padding:13px 16px 13px 13px;gap:12px}
 .scard .flag{width:40px;height:40px;border-radius:12px;background:var(--surface2);display:grid;place-items:center;flex:none;font-size:23px;line-height:1}
 .scard .flag.txt{font-size:16px;font-weight:700;color:var(--muted)}.scard .flag svg{width:22px;height:22px}
 .err{color:var(--bad);font-size:14px;margin-top:8px;text-align:center;max-width:360px}
 .banner{border-radius:14px;padding:10px 14px;font-size:13px;margin-bottom:10px;background:var(--warn-tint);color:var(--warn-fg)}
-.banner.ok{background:var(--accent-tint);color:#D9D3FF}
+.banner.ok{background:var(--accent-tint);color:var(--accent)}
 
 .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
 .card+.card{margin-top:12px}
@@ -131,7 +121,7 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 .srow .b{font-weight:500}.srow.sel .b{font-weight:700}
 .live{width:7px;height:7px;border-radius:4px;background:var(--accent);flex:none;box-shadow:0 0 0 3px rgba(139,124,255,.2)}
 .ping{display:inline-flex;align-items:center;gap:6px;line-height:1;font-weight:600;font-size:13px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
-.ping.p1{color:#6BD68A}.ping.p2{color:var(--warn)}.ping.p3{color:var(--bad)}
+.ping.p1{color:var(--ok)}.ping.p2{color:var(--warn)}.ping.p3{color:var(--bad)}
 .bars{display:inline-flex;align-items:flex-end;gap:2px;height:12px}
 .bars i{width:3px;border-radius:1.5px;background:currentColor;opacity:.25}
 .bars i:nth-child(1){height:5px}.bars i:nth-child(2){height:8px}.bars i:nth-child(3){height:12px}
@@ -178,20 +168,64 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 #news .ns{width:30px;height:30px;border-radius:10px;background:var(--accent-tint);display:grid;place-items:center;flex:none;color:var(--accent)}
 #news .ns svg{width:16px;height:16px}
 #news .nt{font-size:14px;line-height:1.4;padding-top:5px}#news .nt b{display:block;font-size:15px;margin-bottom:1px}#news .nt span{color:var(--muted)}
+@font-face{font-family:Manrope;src:url(manrope.ttf) format("truetype");font-weight:200 800;font-display:swap}
+:root{--bg:#0e0e1b;--surface:#1a1a2c;--surface2:#222238;--line:#29293d;--line2:#41415d;--fg:#f8f8ff;--muted:#a19fb9;--accent:#ad9aff;--second:#65ddcd;--accent-tint:#2c254b;--ok:#65ddcd}
+[data-design=Minimal]{--bg:#f4f6fb;--surface:white;--surface2:#edeffa;--line:#dde1ed;--line2:#c9cee0;--fg:#191a31;--muted:#616577;--accent:#6248cf;--second:#00876c;--accent-ink:white;--accent-tint:#eae6ff;--ok:#00876c;--warn:#925100;--warn-tint:#fff0d8;--warn-fg:#925100;--bad:#b72236;--bad-tint:#ffe6ea}
+[data-design=Pro]{--bg:#081319;--surface:#102129;--surface2:#183039;--line:#213941;--line2:#35545d;--fg:#e4fffa;--muted:#8ba8af;--accent:#54e4c4;--second:#72baff;--accent-tint:#123b39}
+.brand svg,.nlogo{color:var(--accent);width:34px}
+.word{font-weight:800;font-size:24px}
+#v-main{overflow-y:auto;padding-bottom:0}
+#v-main>*{flex-shrink:0}
+.hero{min-height:320px}
+.power{width:100%;height:240px;--glow:var(--accent)}
+.power.st-on{--glow:var(--ok)}
+.power.st-waiting{--glow:var(--warn)}
+#waves{width:100%;height:100%;fill:none;stroke:var(--glow);stroke-width:.8;mask-image:linear-gradient(90deg,transparent,#000 15% 85%,transparent)}
+.power .btn{width:154px;height:154px;margin:-77px;border:1px solid var(--glow);background:linear-gradient(145deg,var(--glow),#5032cd);box-shadow:0 0 56px color-mix(in srgb,var(--glow) 45%,transparent)}
+.st-on .btn{background:linear-gradient(145deg,var(--glow),#087f80)}
+.power svg.icon{stroke:white;width:60px;height:60px;stroke-width:1.75}
+.btn:before,.btn:after{content:"";position:absolute;inset:-14px;border:1px solid var(--glow);border-radius:50%;opacity:.4}
+.btn:after{inset:-30px;opacity:.17}
+.st-connecting .btn:before{border-top:3px solid var(--glow);border-bottom-color:transparent;animation:rotateRing 1.2s linear infinite}
+@keyframes rotateRing{to{transform:rotate(360deg)}}
+[data-design=Minimal] #waves,[data-design=Pro] #waves,[data-design=Minimal] .meter svg{display:none}
+:is([data-design=Minimal],[data-design=Pro]) .btn{background:var(--surface);box-shadow:none}
+:is([data-design=Minimal],[data-design=Pro]) svg.icon{stroke:var(--glow)}
+[data-design=Pro] .power{background:radial-gradient(#204048 1px,transparent 1.3px) center/14px 14px}
+[data-design=Pro] .btn{width:130px;height:130px;margin:-65px;border-width:2px}
+[data-design=Pro] :is(.meter b,.ping,.subtitle){font-family:Consolas,monospace}
+.title,.title.timer{font-size:24px;letter-spacing:-.6px}
+.timer:before{content:"";display:inline-block;background:var(--ok);width:9px;height:9px;border-radius:50%;margin:0 9px 4px 0}
+.subtitle{font-variant-numeric:tabular-nums}
+.meters,#styles,nav{display:flex;gap:10px}
+.meters{margin:12px 0 18px}
+.meter{flex:1;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px;color:var(--accent);font-size:13px}
+.meter+.meter{color:var(--second)}
+.meter div{color:var(--muted);font-size:12px;margin:6px 0}
+.meter b{font-size:23px;color:var(--fg);font-variant-numeric:tabular-nums}
+.meter strong{display:flex;align-items:center;gap:6px}.meter strong svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2}.meter>svg{display:block;width:100%;height:30px;stroke:currentColor;fill:none;stroke-width:2;stroke-linejoin:round}
+nav{position:sticky;bottom:0;background:var(--surface);margin:0 -18px;border-top:1px solid var(--line);padding:12px 10px}
+nav button{flex:1;display:grid;justify-items:center;gap:5px;font-size:12px;color:var(--muted)}
+nav svg{height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+nav button:first-child,nav button:hover{color:var(--accent)}
+.style-title{margin:16px 0 8px}
+#styles{margin-bottom:18px}
+#styles button{flex:1;border:1px solid var(--line);background:var(--surface);border-radius:13px;padding:12px 0;font-weight:700}
+#styles button:hover{border-color:var(--accent)}
+#styles [aria-pressed=true]{color:var(--accent-ink);background:var(--accent)}
 </style>
 </head>
 <body>
 
 <!-- main -->
-<canvas id="stars"></canvas><div id="nebula"></div>
 <section class="view" id="v-main">
   <div class="top">
-    <div class="brand"><svg width="28" height="28" viewBox="0 0 180 180"><defs><linearGradient id="lt" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#8B7CFF" stop-opacity="0"/><stop offset="1" stop-color="#8B7CFF" stop-opacity=".9"/></linearGradient><radialGradient id="lg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#8B7CFF" stop-opacity=".55"/><stop offset="1" stop-color="#8B7CFF" stop-opacity="0"/></radialGradient><radialGradient id="lb" cx=".38" cy=".36" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#8B7CFF"/><stop offset="1" stop-color="#4B3BC9"/></radialGradient></defs><rect width="180" height="180" rx="42" fill="#17151F"/><path d="M26 150 L106 70 L120 84 Z" fill="url(#lt)"/><path d="M44 154 L110 88 L116 94 Z" fill="url(#lt)" opacity=".6"/><circle cx="120" cy="62" r="44" fill="url(#lg)"/><circle cx="120" cy="62" r="24" fill="url(#lb)"/></svg><span class="word">dash</span></div>
+    <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 34" fill="currentColor"><path d="M1 4h8q3 0 4.5 3L24 30l-4 2q-3 0-5-3Z" opacity=".66"/><path d="M14 27 25 6q1.5-3 5-3h9L24 30q-1 2-4 2-3.5 0-6-5Z"/><path d="M18 19.3 14 27l-3-5.3 4.4-8.1Z" fill="#26234c" opacity=".55"/></svg><span class="word">Velnori</span></div>
     <button class="ibtn" onclick="show('settings')" title="Настройки"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
   <div class="hero">
     <div class="power st-off" id="power" onclick="api('/api/toggle').then(poll)" title="Подключить / отключить">
-      <canvas id="orbit" width="500" height="500"></canvas>
+      <svg id="waves" viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div class="btn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M17.7 6.6a8 8 0 1 1-11.4 0"/></svg></div>
     </div>
     <div class="title" id="title">Отключено</div>
@@ -205,6 +239,16 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
     <div class="grow"><div class="b ell" id="srvname" style="font-size:16px">Авто</div><div class="m ell" id="srvsub"></div></div>
     <span id="srvping" title="Проверить пинг" onclick="event.stopPropagation();if(S.state==='on')api('/api/ping-current').then(poll)"></span>
   </div>
+  <div class="meters">
+    <div class="meter"><strong><svg viewBox="0 0 16 16"><path d="M13 3L3 13M3 4V13H12"/></svg>Загрузка</strong><div><b id="downRate">—</b> Мбит/с</div><svg viewBox="0 0 150 30" preserveAspectRatio="none"><polyline id="downLine"/></svg></div>
+    <div class="meter"><strong><svg viewBox="0 0 16 16"><path d="M3 13L13 3M4 3H13V12"/></svg>Отдача</strong><div><b id="upRate">—</b> Мбит/с</div><svg viewBox="0 0 150 30" preserveAspectRatio="none"><polyline id="upLine"/></svg></div>
+  </div>
+  <nav>
+    <button onclick="$('v-main').scrollTop=0"><svg viewBox="0 0 24 24"><path d="M3 10L12 3L21 10V21H15V14H9V21H3Z"/></svg>Главная</button>
+    <button onclick="show('servers')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12H21"/></svg>Серверы</button>
+    <button onclick="openPage('subs')"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="14" rx="3"/><path d="M3 11H21M6 3H18"/></svg>Подписки</button>
+    <button onclick="show('settings')"><svg viewBox="0 0 24 24"><path d="M3 7H13M17 7H21M3 17H7M11 17H21"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Настройки</button>
+  </nav>
 </section>
 
 <!-- servers -->
@@ -225,11 +269,13 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
   <div class="top"><button class="back" onclick="show('main')">←</button><h1>Настройки</h1><span class="m" id="ver2"></span></div>
   <div class="scroll">
     <div class="mgroup hero-card" id="herobox"></div>
+    <div class="style-title b">Оформление</div>
+    <div id="styles"><button>Aurora</button><button>Minimal</button><button>Pro</button></div>
     <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="#9C98B0" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
       <input id="setsearch" placeholder="Поиск настроек" oninput="query=this.value;renderMenu()" onkeydown="if(event.key==='Escape'&&this.value){event.stopPropagation();clearSearch()}">
       <button class="x" id="setclear" style="display:none" title="Очистить" onclick="clearSearch()">✕</button></label>
     <div id="menubody"></div>
-    <button class="secondary" style="width:100%;margin-top:22px;color:var(--bad)" onclick="api('/api/quit')">Выйти из Dash</button>
+    <button class="secondary" style="width:100%;margin-top:22px;color:var(--bad)" onclick="api('/api/quit')">Выйти из Velnori VPN</button>
   </div>
 </section>
 
@@ -272,7 +318,7 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 
     <div class="page" data-page="update">
       <div class="card">
-        <div class="row"><div class="grow"><div class="b" id="ver3">Dash</div><div class="m" id="updstate">Обновления проверяются вручную</div></div>
+        <div class="row"><div class="grow"><div class="b" id="ver3">Velnori VPN</div><div class="m" id="updstate">Обновления проверяются вручную</div></div>
         </div>
         <div class="row"><button class="secondary grow" id="updbtn2" onclick="updAction()">Проверить бета-версию</button></div>
         <div class="row"><button class="secondary grow" id="otherChannel" onclick="checkUpd(!UPD.beta)">Проверить стабильную версию</button></div>
@@ -325,8 +371,8 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 </section>
 
 <div class="modal" id="news"><div class="sheet">
-  <div class="nhead"><svg class="nlogo" viewBox="0 0 180 180"><path d="M26 150 L106 70 L120 84 Z" fill="url(#lt)"/><path d="M44 154 L110 88 L116 94 Z" fill="url(#lt)" opacity=".6"/><circle cx="120" cy="62" r="44" fill="url(#lg)"/><circle cx="120" cy="62" r="24" fill="url(#lb)"/></svg>
-    <div class="nk">Что нового</div><div class="nv" id="newstitle">Dash</div></div>
+  <div class="nhead"><svg class="nlogo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 34" fill="currentColor"><path d="M1 4h8q3 0 4.5 3L24 30l-4 2q-3 0-5-3Z" opacity=".66"/><path d="M14 27 25 6q1.5-3 5-3h9L24 30q-1 2-4 2-3.5 0-6-5Z"/><path d="M18 19.3 14 27l-3-5.3 4.4-8.1Z" fill="#26234c" opacity=".55"/></svg>
+    <div class="nk">Что нового</div><div class="nv" id="newstitle">Velnori VPN</div></div>
   <div class="nlist" id="newslist"></div>
   <button class="primary" style="margin-top:14px;height:50px" onclick="newsSeen()">Отлично</button></div></div>
 <div class="menu" id="menu"></div>
@@ -351,7 +397,6 @@ function show(v){
   if(v==='settings'||v==='spage')loadSettings();
   if(v==='apps')loadApps();
   if(v==='sites')loadSites();
-  if(v==='main')requestAnimationFrame(starsCenter);
 }
 function dur(sec){sec=Math.max(0,sec);const p=n=>String(n).padStart(2,'0');return p(Math.floor(sec/3600))+':'+p(Math.floor(sec/60)%60)+':'+p(sec%60)}
 function rate(b){b=b||0;return b<1024?b+' Б/с':b<1048576?Math.round(b/1024)+' КБ/с':(b/1048576).toFixed(b<10485760?1:0)+' МБ/с'}
@@ -360,9 +405,9 @@ function pc(p){return p<300?'good':p<400?'mid':'bad'}
 async function poll(){
   if(document.hidden)return;
   let R;try{R=await api(view==='main'?'/api/state?traffic=1':'/api/state')}catch(e){return}
-  S=R.s;const U=R.update||{};
+  S=R.s;applyDesign(R.design);const U=R.update||{};
   showNews(R.news);
-  $('ver2').textContent='версия '+S.version;$('ver3').textContent='Dash '+S.version;
+  $('ver2').textContent='версия '+S.version;$('ver3').textContent='Velnori VPN '+S.version;
   renderUpdate(U);
   if(!S.hasSubs && view!=='onb'){show('onb');return}
   if(S.hasSubs && view==='onb'){show('main')}
@@ -370,11 +415,10 @@ async function poll(){
   $('power').className='power st-'+st;
   const titles={off:'Отключено',connecting:'Подключение…',on:'Подключено',waiting:'Нет ответа'};
   const tl=$('title');tl.classList.toggle('timer',st==='on');
-  tl.textContent=st==='on'?dur(Math.floor(Date.now()/1000)-S.since):titles[st];tl.style.color=st==='waiting'?'var(--warn)':'';
+  tl.textContent=titles[st];tl.style.color=st==='waiting'?'var(--warn)':'';
   const sub=$('subtitle');
-  if(st==='on')sub.innerHTML=`<span class="speed"><span>↓ <b>${rate(S.down)}</b></span><span>↑ <b>${rate(S.up)}</b></span></span>`;
+  if(st==='on')sub.textContent=dur(Math.floor(Date.now()/1000)-S.since);
   else sub.textContent=st==='off'?'':S.phase;
-  $('nebula').classList.toggle('on',st==='on');starsMode(st);
   $('err').textContent=st==='off'?S.error:'';
   $('bannerbox').innerHTML=S.banner?`<div class="banner ${S.bannerTone===1?'ok':''}">${esc(S.banner)}</div>`:'';
   const manual=!!S.pinned;
@@ -387,7 +431,7 @@ async function poll(){
   $('srvsub').textContent=st==='on'&&S.switching?'Проверка серверов…':name?(manual?'Вручную':'Авто'):'';
   $('srvsub').style.display=$('srvsub').textContent?'':'none';
   $('srvping').innerHTML=st!=='on'?'':S.pingingCurrent?'<span class="ping">…</span>':S.ping>0?pingPill(S.ping):'';
-  orbitState(st);
+  metrics(st);
   if(view==='servers')loadServers();
   if(view==='settings'&&menuKey()!==lastMenu)renderMenu();
 }
@@ -591,7 +635,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;
   if(view==='spage')show('settings');else if(view==='apps')leaveApps();else if(view==='sites')leaveSites();else if(view==='servers')leaveServers();else if(view==='settings')show('main')});
 let newsShown=false;
 function showNews(list){if(newsShown||!list||!list.length)return;newsShown=true;
-  $('newstitle').textContent='Dash '+S.version;$('newslist').innerHTML=list.map(newsItem).join('');
+  $('newstitle').textContent='Velnori VPN '+S.version;$('newslist').innerHTML=list.map(newsItem).join('');
   $('news').classList.add('on');requestAnimationFrame(()=>requestAnimationFrame(()=>$('news').classList.add('show')))}
 // "Title: details" becomes a bold title over muted details
 const STAR='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.3 6.6 6.7.4-5.2 4.2 1.8 6.8L12 16.6l-5.6 3.9 1.8-6.8L3 9.5l6.7-.4z"/></svg>';
@@ -604,7 +648,7 @@ async function setOpt(key,el){const v=!el.classList.contains('on');await api('/a
 async function setAuto(el){const v=!el.classList.contains('on');await api('/api/settings',{autoStart:v});el.classList.toggle('on',v)}
 async function setAutorun(el){if(el.dataset.busy)return;el.dataset.busy=1;const v=!el.classList.contains('on');el.classList.toggle('on',v);
   const r=await api('/api/autorun',{on:v});delete el.dataset.busy;el.classList.toggle('on',!!r.on);
-  toast(r.ok?(r.on?'Dash будет запускаться вместе с Windows':'Автозапуск выключен'):r.error)}
+  toast(r.ok?(r.on?'Velnori VPN будет запускаться вместе с Windows':'Автозапуск выключен'):r.error)}
 async function refreshSubs(){await api('/api/refresh');toast(S.state!=='off'?'Подписки обновляются':'Подписки обновятся при подключении')}
 function toggleLog(){const l=$('log'),on=l.style.display==='none';l.style.display=on?'':'none';$('logbtn').textContent=on?'Скрыть':'Показать';if(on)l.scrollTop=0}
 async function addSub(id,onb){
@@ -620,90 +664,41 @@ async function addSub(id,onb){
 async function pasteInto(id){try{$(id).value=(await navigator.clipboard.readText()).trim()}catch(e){toast('Нажмите Ctrl+V в поле');$(id).focus()}}
 async function copyLog(){try{await navigator.clipboard.writeText($('log').textContent);toast('Журнал скопирован')}catch(e){toast('Не удалось скопировать')}}
 
-/* star background: still when off, a warp jump while connecting, a slow drift while connected */
-const SF={st:[],w:0,h:0,mode:'off',warp:0,drift:0,last:0,cx:0,cy:0};
-function starsBuild(){const cv=$('stars'),d=devicePixelRatio||1;SF.w=innerWidth;SF.h=innerHeight;cv.width=SF.w*d;cv.height=SF.h*d;
-  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
-  const n=Math.max(40,Math.round(SF.w*SF.h/1800));SF.st=[];
-  for(let i=0;i<n;i++){const s=rnd();SF.st.push({x:rnd()*SF.w,y:rnd()*SF.h,r:.5+s*s*1.1,a:.12+rnd()*.45,ph:rnd()*6.283,tw:rnd()<.25,tint:rnd()<.2,z:.4+rnd()*.6,age:1})}}
-function starsMode(st){if(SF.mode!==st){SF.mode=st;starsCenter()}}
-function starsCenter(){const r=$('power').getBoundingClientRect();if(r.width){SF.cx=r.left+r.width/2;SF.cy=r.top+r.height/2;
-  const n=$('nebula').style;n.setProperty('--nx',SF.cx+'px');n.setProperty('--ny',SF.cy+'px')}}
-addEventListener('resize',starsCenter);
-function starsFrame(){const cv=$('stars'),c=cv.getContext('2d'),d=devicePixelRatio||1,now=performance.now(),t=now/1000;
-  if(SF.w!==innerWidth||SF.h!==innerHeight)starsBuild();
-  const dt=SF.last?Math.min(100,now-SF.last)/1000:0;SF.last=now;
-  // ease between modes so the jump speeds up and slows down
-  const tw=SF.mode==='connecting'?1:0,td=SF.mode==='on'?1:0;
-  SF.warp+=(tw-SF.warp)*Math.min(1,dt*(tw?1.5:3));SF.drift+=(td-SF.drift)*Math.min(1,dt*1.2);
-  if(SF.warp<.002)SF.warp=tw;if(Math.abs(SF.drift-td)<.002)SF.drift=td;
-  const dim=SF.mode==='off'||SF.mode==='waiting'?.6:1;
-  c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,SF.w,SF.h);c.lineCap='round';
-  for(const s of SF.st){
-    let vx=-14*SF.drift*s.z,vy=7*SF.drift*s.z;
-    if(SF.warp>0){const dx=s.x-SF.cx,dy=s.y-SF.cy,L=Math.hypot(dx,dy)||1,v=SF.warp*(40+L*2.2)*s.z;vx+=dx/L*v;vy+=dy/L*v}
-    s.x+=vx*dt;s.y+=vy*dt;
-    // a star that left the screen comes back as a new one that fades in: near the centre (under the button) during the jump, anywhere otherwise
-    if(s.x<-60||s.x>SF.w+60||s.y<-60||s.y>SF.h+60){
-      if(SF.warp>.05){const a=Math.random()*6.283,r=30+Math.random()*60;s.x=SF.cx+Math.cos(a)*r;s.y=SF.cy+Math.sin(a)*r}
-      else{s.x=Math.random()*SF.w;s.y=Math.random()*SF.h}
-      s.age=0}
-    s.age=Math.min(1,s.age+dt);
-    const a=(s.tw?s.a*(.45+.55*(.5+.5*Math.sin(t*.9+s.ph))):s.a)*dim*Math.min(1,s.age/.5);
-    const col=s.tint?`rgba(196,188,255,${a})`:`rgba(255,255,255,${a})`;
-    const sp=Math.hypot(vx,vy),len=Math.min(70,sp*.12)*Math.min(1,s.age/.35);
-    if(len>1.2){c.strokeStyle=col;c.lineWidth=s.r*1.4;c.beginPath();c.moveTo(s.x,s.y);c.lineTo(s.x-vx/sp*len,s.y-vy/sp*len);c.stroke()}
-    else{c.fillStyle=col;c.beginPath();c.arc(s.x,s.y,s.r,0,7);c.fill()}}
-  const fly=SF.warp>.3?false:starsComet(c,now);
-  if(document.hidden||(!fly&&!SF.warp&&!SF.drift))setTimeout(()=>requestAnimationFrame(starsFrame),66);
-  else if(!fly&&!SF.warp)setTimeout(()=>requestAnimationFrame(starsFrame),33);
-  else requestAnimationFrame(starsFrame)}
-const CM={start:-1,next:performance.now()+1200};
-function starsComet(c,now){
-  if(CM.start<0){if(now<CM.next)return false;
-    CM.start=now;CM.x=(-.1+Math.random()*.6)*SF.w;CM.y=(.45+Math.random()*.5)*SF.h;
-    const a=(-38+(Math.random()-.5)*20)*Math.PI/180;CM.dx=Math.cos(a);CM.dy=Math.sin(a);CM.d=.75*Math.max(SF.w,SF.h)}
-  const t=(now-CM.start)/1400;
-  if(t>=1){CM.start=-1;CM.next=now+1500+Math.random()*3000;return false}
-  const e=1-(1-t)*(1-t),f=t<.15?t/.15:t>.7?(1-t)/.3:1;
-  const hx=CM.x+CM.dx*CM.d*e,hy=CM.y+CM.dy*CM.d*e,len=120*(.4+.6*f),tx=hx-CM.dx*len,ty=hy-CM.dy*len;
-  const g=c.createLinearGradient(tx,ty,hx,hy);g.addColorStop(0,'rgba(139,124,255,0)');g.addColorStop(1,`rgba(139,124,255,${.85*f})`);
-  c.strokeStyle=g;c.lineWidth=2;c.lineCap='round';c.beginPath();c.moveTo(tx,ty);c.lineTo(hx,hy);c.stroke();
-  const h=c.createRadialGradient(hx,hy,0,hx,hy,9);h.addColorStop(0,`rgba(139,124,255,${.5*f})`);h.addColorStop(1,'rgba(139,124,255,0)');
-  c.fillStyle=h;c.beginPath();c.arc(hx,hy,9,0,7);c.fill();
-  c.fillStyle=`rgba(230,225,255,${f})`;c.beginPath();c.arc(hx,hy,2.2,0,7);c.fill();
-  return true}
-starsBuild();starsFrame();
-/* orbit comet */
-const OB={st:'off',angle:-90,tail:0,last:0,burst:-1,raf:0};
-function orbitState(st){if(st===OB.st)return;if(st==='on'&&OB.st==='connecting')OB.burst=performance.now();OB.st=st;if(!OB.raf)OB.raf=requestAnimationFrame(orbitFrame)}
-function orbitFrame(now){
-  const dt=OB.last?Math.min(100,now-OB.last):0;OB.last=now;
-  const st=OB.st,speed={connecting:320,waiting:110,on:36}[st]||0,tt={connecting:110,waiting:85,on:85}[st]||0;
-  OB.angle=(OB.angle+speed*dt/1000)%360;OB.tail+=(tt-OB.tail)*Math.min(1,dt/250);
-  const cv=$('orbit'),c=cv.getContext('2d'),W=cv.width,k2=W/250,cx=W/2,R=(125-18)*k2,rb=70*k2;
-  c.clearRect(0,0,W,W);
-  const acc=st==='waiting'?'242,181,68':'139,124,255';
-  c.lineWidth=2*k2;c.strokeStyle='#24222E';c.beginPath();c.arc(cx,cx,R,0,7);c.stroke();
-  if(OB.burst>0){const b=(now-OB.burst)/900;if(b>1)OB.burst=-1;else{c.strokeStyle=`rgba(${acc},${.8*(1-b)})`;c.beginPath();c.arc(cx,cx,rb+(R-rb)*b,0,7);c.stroke()}}
-  if(OB.tail>.5){
-    const k=Math.min(1,OB.tail/70),n=48,rad=d=>d*Math.PI/180,mw=6.5*k2,a0=OB.angle-OB.tail;
-    c.beginPath();
-    for(let i=0;i<=n;i++){const f=i/n,th=rad(a0+OB.tail*f),r=R+mw*(.08+.92*f)/2;c.lineTo(cx+r*Math.cos(th),cx+r*Math.sin(th))}
-    for(let i=n;i>=0;i--){const f=i/n,th=rad(a0+OB.tail*f),r=R-mw*(.08+.92*f)/2;c.lineTo(cx+r*Math.cos(th),cx+r*Math.sin(th))}
-    c.closePath();
-    const p=OB.tail/360,g=c.createConicGradient(rad(a0),cx,cx);
-    g.addColorStop(0,`rgba(${acc},0)`);g.addColorStop(p*.5,`rgba(${acc},${.25*k})`);g.addColorStop(p,`rgba(${acc},${.95*k})`);g.addColorStop(Math.min(1,p+.004),`rgba(${acc},0)`);
-    c.fillStyle=g;c.fill();
-    const hx=cx+R*Math.cos(rad(OB.angle)),hy=cx+R*Math.sin(rad(OB.angle)),hr=7*k2;
-    {const h=c.createRadialGradient(hx,hy,0,hx,hy,hr*2.2);h.addColorStop(.3,`rgba(${acc},${.45*k})`);h.addColorStop(.6,`rgba(${acc},${.18*k})`);h.addColorStop(1,`rgba(${acc},0)`);c.fillStyle=h;c.beginPath();c.arc(hx,hy,hr*2.2,0,7);c.fill()}
-    c.fillStyle=`rgba(${acc},${k})`;c.beginPath();c.arc(hx,hy,hr,0,7);c.fill();
-    c.fillStyle=`rgba(255,255,255,${.8*k})`;c.beginPath();c.arc(hx-hr*.3,hy-hr*.3,hr*.35,0,7);c.fill();
-  }
-  if(st==='off'&&OB.burst<0&&OB.tail<.5){OB.tail=0;OB.raf=0;OB.last=0;return}
-  OB.raf=requestAnimationFrame(orbitFrame);
+const styles = Array.from(document.querySelectorAll('#styles button'));
+function applyDesign(name){
+  if(!styles.some(btn=>btn.textContent===name))name='Aurora';
+  if(document.body.dataset.design===name)return;
+  document.body.dataset.design=name;
+  for(const btn of styles)btn.setAttribute('aria-pressed',String(btn.textContent===name));
 }
-orbitFrame(0);
+for(const btn of styles)btn.onclick=async()=>{
+  const design=btn.textContent;
+  if(await api('/api/design',{design}))applyDesign(design);
+};
+$('waves').innerHTML=Array.from({length:18},(_,i)=>
+  `<path opacity="${.1+i*.014}" d="M0 ${84+i*4} C100 ${230-i*3} 300 ${10+i*3} 400 ${160-i*4}"/>`).join('');
+const historyRates={down:[],up:[]};
+let lastSample=0;
+function metrics(st){
+  const now=performance.now();
+  const sample=!lastSample||now-lastSample>=900;
+  for(const key of ['down','up']){
+    const values=historyRates[key], n=S[key];
+    const valid=st==='on'&&Number.isFinite(n);
+    $(key+'Rate').textContent=valid?(n*8/1e6).toFixed(1):'—';
+    if(!valid)values.length=0;
+    else if(sample){
+      values.push(n);
+      if(values.length>30)values.shift();
+    }
+    const peak=Math.max(1,...values);
+    $(key+'Line').setAttribute('points',values.map((v,i)=>
+      (150*i/Math.max(1,values.length-1))+','+(28-26*v/peak)).join(' '));
+  }
+  if(st!=='on')lastSample=0;
+  else if(sample)lastSample=now;
+}
+
 /* apps without VPN */
 let APPS={bypass:[],running:[]},appsChanged=false;
 async function loadApps(){appsChanged=false;APPS=await api('/api/apps');APPS.bypass=APPS.bypass||[];APPS.running=APPS.running||[];renderApps()}

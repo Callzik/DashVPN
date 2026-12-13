@@ -60,6 +60,7 @@ public class AppsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.init(this);
         prefs = new Prefs(this);
         lockMode = getIntent().getBooleanExtra(EXTRA_LOCK, false);
         selected = lockMode ? prefs.lockedApps() : prefs.excludedApps();
@@ -111,7 +112,7 @@ public class AppsActivity extends Activity {
         search.setHint("Поиск");
         search.setSingleLine(true);
         search.setTextColor(Ui.FG);
-        search.setHintTextColor(0xFF8E8AA3);
+        search.setHintTextColor(Ui.MUTED);
         search.setTextSize(15);
         search.setBackground(Ui.round(c, Ui.SURFACE2, 12, 0));
         search.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10));

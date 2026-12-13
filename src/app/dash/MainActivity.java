@@ -42,7 +42,8 @@ public class MainActivity extends Activity {
     private TextView editAdd, editRemove;
     private String tilesSig;
     private PowerButton power;
-    private StarField stars;
+    private String createdStyle;
+    private RateCard download, upload;
     private FrameLayout srvFlag;
     private LinearLayout srvPing;
     private String srvKey = "";
@@ -63,6 +64,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.init(this);
         prefs = new Prefs(this);
         Window w = getWindow();
         w.setStatusBarColor(Ui.BG);
@@ -70,8 +72,7 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         setContentView(root);
-        stars = new StarField(this);
-        root.addView(stars);
+        createdStyle = Ui.design;
         mainView = buildMain();
         onboardingView = buildOnboarding();
         root.addView(mainView);
@@ -128,6 +129,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (!createdStyle.equals(Ui.preference(this))) { recreate(); return; }
         AppState.addListener(listener);
         handler.post(ticker);
         if (grid != null) rebuildTiles();
@@ -161,16 +163,17 @@ public class MainActivity extends Activity {
         col.setClipChildren(false);
         sv.addView(col, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // header: comet logo + wordmark + settings
+        // header: logo + wordmark + settings
         LinearLayout top = Ui.row(c);
         ImageView logo = new ImageView(c);
         logo.setImageResource(R.drawable.ic_logo);
+        logo.setColorFilter(Ui.ACCENT);
         top.addView(logo, new LinearLayout.LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30)));
-        TextView word = Ui.text(c, "dash", 24, Ui.FG, true);
+        TextView word = Ui.text(c, "Velnori", 24, Ui.FG, true);
         word.setLetterSpacing(-0.02f);
         word.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 8), 0);
         top.addView(word);
-        netChip = Ui.text(c, "", 12, Ui.MUTED, false); // version lives in Settings only
+        netChip = Ui.text(c, Ui.design, 12, Ui.MUTED, false); // version lives in Settings only
         top.addView(netChip, Ui.weight());
         FrameLayout settings = new FrameLayout(c);
         settings.setBackground(Ui.round(c, Ui.SURFACE, 14, Ui.LINE));
@@ -182,7 +185,7 @@ public class MainActivity extends Activity {
         top.addView(settings, new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
         col.addView(top);
 
-        // hero: orbit button + status + timer
+        // hero: power button + status + timer
         LinearLayout hero = new LinearLayout(c);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER);
@@ -190,7 +193,7 @@ public class MainActivity extends Activity {
         power.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggle(); }
         });
-        hero.addView(power, new LinearLayout.LayoutParams(Ui.dp(c, 270), Ui.dp(c, 270)));
+        hero.addView(power, new LinearLayout.LayoutParams(-1, Ui.dp(c, Math.min(265, Math.max(205, getResources().getConfiguration().screenHeightDp / 3)))));
         title = Ui.text(c, "Отключено", 32, Ui.FG, true);
         title.setLetterSpacing(-0.02f);
         title.setGravity(Gravity.CENTER);
@@ -202,7 +205,7 @@ public class MainActivity extends Activity {
         errorText.setGravity(Gravity.CENTER);
         hero.addView(errorText, Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        hero.setMinimumHeight(Ui.dp(c, 420));
+        hero.setMinimumHeight(Ui.dp(c, 308));
         hero.setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 12));
         col.addView(hero, heroLp);
 
@@ -285,7 +288,33 @@ public class MainActivity extends Activity {
         col.addView(grid, gp);
         rebuildTiles();
 
-        return sv;
+        LinearLayout screen = new LinearLayout(c);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout nav = Ui.row(c);
+        nav.setBackgroundColor(Ui.SURFACE);
+        String[] labels = {"Главная", "Серверы", "Подписки", "Настройки"};
+        int[] icons = {IconView.HOME, IconView.GLOBE, IconView.SUBS};
+        for (int i = 0; i < labels.length; i++) {
+            final int tab = i;
+            LinearLayout item = new LinearLayout(c);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            int color = i == 0 ? Ui.ACCENT : Ui.MUTED;
+            item.addView(i == 3 ? new SlidersIcon(c) : new IconView(c, icons[i], color),
+                    new LinearLayout.LayoutParams(Ui.dp(c, 21), Ui.dp(c, 21)));
+            item.addView(Ui.text(c, labels[i], 11, color, true), Ui.lp(c, -2, -2, 4));
+            item.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (tab == 0) sv.smoothScrollTo(0, 0);
+                    else if (tab == 1) startActivity(new Intent(MainActivity.this, ServersActivity.class));
+                    else startActivity(new Intent(MainActivity.this, SettingsActivity.class).putExtra("subs", tab == 2));
+                }
+            });
+            nav.addView(item, new LinearLayout.LayoutParams(0, Ui.dp(c, 66), 1f));
+        }
+        screen.addView(nav);
+        return screen;
     }
 
     /** Re-creates the tiles when the layout changed elsewhere; references of hidden tiles become null. */
@@ -294,6 +323,7 @@ public class MainActivity extends Activity {
         String sig = Tiles.signature(prefs);
         if (sig.equals(tilesSig)) return;
         tilesSig = sig;
+        download = upload = null;
         wlBadge = speedVal = trafficVal = ipFlag = ipText = ipCountry = srvName = srvSub = null;
         srvFlag = null;
         srvPing = null;
@@ -334,6 +364,17 @@ public class MainActivity extends Activity {
                 return t;
             }
             case Tiles.SPEED: {
+                download = upload = null;
+                speedVal = null;
+                if (w == 4 && h == 2) {
+                    LinearLayout pair = Ui.row(c);
+                    download = new RateCard(c, "↙ Загрузка", Ui.ACCENT);
+                    upload = new RateCard(c, "↗ Отдача", Ui.SECOND);
+                    pair.addView(download, new LinearLayout.LayoutParams(0, -1, 1f));
+                    pair.addView(new View(c), new LinearLayout.LayoutParams(Ui.dp(c, 10), 1));
+                    pair.addView(upload, new LinearLayout.LayoutParams(0, -1, 1f));
+                    return pair;
+                }
                 LinearLayout t = statTile(w == 1 ? "Мбит/с" : "Скорость, Мбит/с", h);
                 speedVal = statValue(t, true, h);
                 return t;
@@ -502,14 +543,8 @@ public class MainActivity extends Activity {
         int s = AppState.vpn;
         power.setState(s);
 
-        stars.setMode(s);
-        int[] pl = new int[2], sl = new int[2];
-        power.getLocationInWindow(pl);
-        stars.getLocationInWindow(sl);
-        if (power.getWidth() > 0) stars.setCenter(pl[0] - sl[0] + power.getWidth() / 2f, pl[1] - sl[1] + power.getHeight() / 2f);
-
         title.setTextColor(s == AppState.WAITING ? Ui.WARN : Ui.FG);
-        title.setTextSize(s == AppState.ON ? 36 : 32);
+        title.setTextSize(23);
         title.setFontFeatureSettings(s == AppState.ON ? "tnum" : null);
         subtitle.setTypeface(s == AppState.ON ? Typeface.MONOSPACE : Typeface.DEFAULT);
         switch (s) {
@@ -518,9 +553,11 @@ public class MainActivity extends Activity {
                 subtitle.setText(AppState.phase);
                 break;
             case AppState.ON:
-                // the glowing planet already says "connected": the timer is the title, speed below it
-                title.setText(duration(System.currentTimeMillis() - AppState.since));
-                subtitle.setText(Stats.hasTraffic ? "↓ " + rate(Stats.downRate) + "    ↑ " + rate(Stats.upRate) : "");
+                title.setText("Подключено");
+                title.setTextColor(Ui.light ? Ui.SECOND : 0xFF65DDCD);
+                String elapsed = duration(System.currentTimeMillis() - AppState.since);
+                subtitle.setText(Ui.pro && Stats.hasTraffic ? elapsed + "  ↓ " + Stats.bytes(Stats.down)
+                        + "  ↑ " + Stats.bytes(Stats.up) : elapsed);
                 break;
             case AppState.WAITING:
                 title.setText(AppState.wl == AppState.WL_NONET ? "Ожидание сети" : "Нет ответа");
@@ -546,7 +583,7 @@ public class MainActivity extends Activity {
             banner.setText(AppState.banner);
             boolean ok = AppState.bannerTone == 1;
             banner.setBackground(Ui.round(this, ok ? Ui.ACCENT_TINT : Ui.WARN_TINT, 14, 0));
-            banner.setTextColor(ok ? 0xFFD9D3FF : Ui.WARN_FG);
+            banner.setTextColor(ok ? Ui.ACCENT : Ui.WARN_FG);
         }
 
         boolean on = s == AppState.ON;
@@ -595,14 +632,12 @@ public class MainActivity extends Activity {
     }
 
     /** Bytes/s for the line under the timer: "310 КБ/с", "4.2 МБ/с". */
-    private static String rate(long b) {
-        if (b < 1024) return b + " Б/с";
-        if (b < 1024 * 1024) return Math.round(b / 1024.0) + " КБ/с";
-        double m = b / (1024.0 * 1024);
-        return String.format(java.util.Locale.ROOT, m < 10 ? "%.1f МБ/с" : "%.0f МБ/с", m);
-    }
 
     private void renderStats(boolean on) {
+        if (download != null) {
+            download.update(on && Stats.hasTraffic, Stats.downRate);
+            upload.update(on && Stats.hasTraffic, Stats.upRate);
+        }
         if (speedVal != null) {
             speedVal.setText(on && Stats.hasTraffic ? "↓" + Stats.mbit(Stats.downRate) + " ↑" + Stats.mbit(Stats.upRate) : "—");
         }
@@ -705,6 +740,7 @@ public class MainActivity extends Activity {
         col.setPadding(Ui.dp(c, 20), Ui.dp(c, 56), Ui.dp(c, 20), Ui.dp(c, 24));
         sv.addView(col, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        col.addView(Ui.text(c, "Velnori VPN", 20, Ui.ACCENT, true));
         col.addView(Ui.text(c, "Добавьте подписку", 28, Ui.FG, true));
         TextView lead = Ui.text(c, "Вставьте ссылку от VPN-провайдера. Подойдут ссылки на подписку и ключи vless, vmess, trojan, ss, hy2.", 15, Ui.MUTED, false);
         lead.setLineSpacing(0, 1.2f);
@@ -713,7 +749,7 @@ public class MainActivity extends Activity {
         col.addView(Ui.text(c, "Ссылка", 14, Ui.FG, true), Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 28));
         subInput = new EditText(c);
         subInput.setHint("https://… или vless://…");
-        subInput.setHintTextColor(0xFF8E8AA3);
+        subInput.setHintTextColor(Ui.MUTED);
         subInput.setTextColor(Ui.FG);
         subInput.setTypeface(Typeface.MONOSPACE);
         subInput.setTextSize(14);

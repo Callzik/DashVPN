@@ -11,21 +11,69 @@ import android.widget.TextView;
 
 /** Colours and small view factories shared by the screens. */
 final class Ui {
-    static final int BG = 0xFF0B0B0F;
-    static final int SURFACE = 0xFF13121A;
-    static final int SURFACE2 = 0xFF1C1A26;
-    static final int LINE = 0xFF24222E;
-    static final int LINE2 = 0xFF34313F;
-    static final int FG = 0xFFF2F2F5;
-    static final int MUTED = 0xFF9C98B0;
-    static final int ACCENT = 0xFF8B7CFF;
-    static final int ACCENT_INK = 0xFF0B0B0F;
-    static final int ACCENT_TINT = 0xFF1E1A38;
-    static final int WARN = 0xFFF2B544;
-    static final int WARN_TINT = 0xFF2A2213;
-    static final int WARN_FG = 0xFFF1E3C4;
-    static final int BAD = 0xFFF0716B;
-    static final int BAD_TINT = 0xFF2C1716;
+    static int BG, SURFACE, SURFACE2, LINE, LINE2, FG, MUTED, ACCENT, ACCENT_INK,
+            ACCENT_TINT, WARN, WARN_TINT, WARN_FG, BAD, BAD_TINT, SECOND;
+    static String design;
+    static boolean light, pro;
+    private static Typeface regular, heavy;
+
+    static String preference(Context c) {
+        return c.getSharedPreferences("main", 0).getString("design", "Aurora");
+    }
+
+    static void init(android.app.Activity a) {
+        design = preference(a);
+        light = "Minimal".equals(design);
+        pro = "Pro".equals(design);
+        BG = color(0xFF0E0E1B, 0xFFF4F6FB, 0xFF081319);
+        SURFACE = color(0xFF1A1A2C, 0xFFFFFFFF, 0xFF102129);
+        SURFACE2 = color(0xFF222238, 0xFFEDEFFA, 0xFF183039);
+        LINE = color(0xFF29293D, 0xFFDDE1ED, 0xFF213941);
+        LINE2 = color(0xFF41415D, 0xFFC9CEE0, 0xFF35545D);
+        FG = color(0xFFF8F8FF, 0xFF191A31, 0xFFE4FFFA);
+        MUTED = color(0xFFA19FB9, 0xFF616577, 0xFF8BA8AF);
+        ACCENT = color(0xFFAD9AFF, 0xFF6248CF, 0xFF54E4C4);
+        SECOND = color(0xFF65DDCD, 0xFF00876C, 0xFF72BAFF);
+        ACCENT_INK = light ? 0xFFFFFFFF : BG;
+        ACCENT_TINT = color(0xFF2C254B, 0xFFEAE6FF, 0xFF123B39);
+        WARN = light ? 0xFF925100 : 0xFFF2B544;
+        WARN_TINT = light ? 0xFFFFF0D8 : 0xFF2A2213;
+        WARN_FG = light ? WARN : 0xFFF1E3C4;
+        BAD = light ? 0xFFB72236 : 0xFFF0716B;
+        BAD_TINT = light ? 0xFFFFE6EA : 0xFF2C1716;
+        if (light) a.getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (regular == null) {
+            regular = new Typeface.Builder(a.getAssets(), "manrope.ttf").setFontVariationSettings("'wght' 500").build();
+            heavy = new Typeface.Builder(a.getAssets(), "manrope.ttf").setFontVariationSettings("'wght' 760").build();
+        }
+    }
+
+    private static int color(int aurora, int minimal, int technical) {
+        return light ? minimal : pro ? technical : aurora;
+    }
+
+    static View styles(final android.app.Activity a) {
+        LinearLayout row = row(a);
+        for (final String name : new String[]{"Aurora", "Minimal", "Pro"}) {
+            boolean chosen = name.equals(design);
+            TextView t = text(a, name, 14, chosen ? ACCENT_INK : FG, true);
+            t.setSelected(chosen);
+            t.setGravity(Gravity.CENTER);
+            t.setBackground(round(a, chosen ? ACCENT : SURFACE, 14, chosen ? 0 : LINE));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(a, 48), 1f);
+            if (row.getChildCount() != 0) lp.leftMargin = dp(a, 6);
+            row.addView(t, lp);
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (name.equals(design)) return;
+                    a.getSharedPreferences("main", 0).edit().putString("design", name).apply();
+                    a.recreate();
+                }
+            });
+        }
+        return row;
+    }
 
     static final int TONE_NEUTRAL = 0, TONE_OK = 1, TONE_WARN = 2, TONE_BAD = 3;
 
@@ -48,7 +96,7 @@ final class Ui {
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setTypeface(bold ? heavy : regular);
         return t;
     }
 

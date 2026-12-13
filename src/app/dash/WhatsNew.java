@@ -53,7 +53,7 @@ final class WhatsNew {
         TextView kicker = Ui.text(a, "ЧТО НОВОГО", 12, Ui.ACCENT, true);
         kicker.setLetterSpacing(0.12f);
         sheet.addView(kicker, Ui.lp(a, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        TextView ver = Ui.text(a, "Dash " + version, 26, Ui.FG, true);
+        TextView ver = Ui.text(a, "Velnori VPN " + version, 26, Ui.FG, true);
         ver.setLetterSpacing(-0.02f);
         sheet.addView(ver, Ui.lp(a, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
 

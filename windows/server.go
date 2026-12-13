@@ -58,6 +58,17 @@ func (a *API) handler() http.Handler {
 		}
 		return m
 	}
+	api("/api/design", func(w http.ResponseWriter, r *http.Request) {
+		name, _ := body(r)["design"].(string)
+		if name != "Aurora" && name != "Minimal" && name != "Pro" {
+			http.Error(w, "unknown design", http.StatusBadRequest)
+			return
+		}
+		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.Design = name })) {
+			return
+		}
+		writeJSON(w, true)
+	})
 	api("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		var news []string
 		if r.URL.Query().Get("traffic") == "1" {
@@ -66,7 +77,7 @@ func (a *API) handler() http.Handler {
 		if seen := a.prefs.seenVersion(); seen != Version {
 			news = whatsNew(seen)
 		}
-		writeJSON(w, map[string]any{"s": a.core.View(), "update": a.upd.View(), "news": news})
+		writeJSON(w, map[string]any{"s": a.core.View(), "update": a.upd.View(), "news": news, "design": a.prefs.Get().Design})
 	})
 	api("/api/news/seen", func(w http.ResponseWriter, r *http.Request) {
 		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.SeenVer = Version })) {

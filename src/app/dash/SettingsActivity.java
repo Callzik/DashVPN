@@ -43,7 +43,7 @@ public class SettingsActivity extends Activity {
             "Приложения без VPN", "Раздача VPN", "Главный экран", "Серверы из подписки", "Обновление", "Журнал", "Остров и Now Bar", "Только через VPN", "Сайты без VPN"};
     private static final int[] ICONS = {IconView.SUBS, IconView.AUTO, IconView.ROUTE, IconView.APPS,
             IconView.SHARE, IconView.HOME, IconView.SERVERS, IconView.UPDATE, IconView.LOG, IconView.ISLAND, IconView.LOCK, IconView.GLOBE};
-    private static final int[] COLORS = {Ui.ACCENT, 0xFFF2B544, 0xFF5AA9FF, 0xFFFF9F6B,
+    private static final int[] COLORS = {0xFF9378ED, 0xFFF2B544, 0xFF5AA9FF, 0xFFFF9F6B,
             0xFF4FD1C5, 0xFFF27BB0, 0xFFB48CFF, 0xFF6BD68A, 0xFFF0716B, 0xFF5AA9FF, 0xFFF0716B, 0xFF6FC3FF};
     /** Extra words the search finds a page by: what is inside it, not only its title. */
     private static final String[] KEYS = {
@@ -70,6 +70,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.init(this);
         prefs = new Prefs(this);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -81,10 +82,12 @@ public class SettingsActivity extends Activity {
         scroll.addView(col);
         setContentView(scroll);
         showRoot();
+        if (getIntent().getBooleanExtra("subs", false)) open(P_SUBS);
     }
 
     @Override public void onBackPressed() {
         applySites();
+        if (page == P_SUBS && getIntent().getBooleanExtra("subs", false)) { finish(); return; }
         if (page != ROOT) {
             showRoot();
             enter(-1);
@@ -101,6 +104,8 @@ public class SettingsActivity extends Activity {
         page = ROOT;
         col.removeAllViews();
         col.addView(header(c, "Настройки", "версия " + verName()));
+        col.addView(Ui.text(c, "Оформление", 15, Ui.FG, true), Ui.lp(c, -1, -2, 14));
+        col.addView(Ui.styles(this), Ui.lp(c, -1, -2, 8));
 
         // subscriptions are the one thing every user touches, so they get the big card on top
         LinearLayout hero = new LinearLayout(c);
@@ -390,7 +395,7 @@ public class SettingsActivity extends Activity {
 
         subInput = new EditText(c);
         subInput.setTextColor(Ui.FG);
-        subInput.setHintTextColor(0xFF8E8AA3);
+        subInput.setHintTextColor(Ui.MUTED);
         subInput.setHint("Ссылка на подписку");
         subInput.setTypeface(Typeface.MONOSPACE);
         subInput.setTextSize(13);
@@ -507,7 +512,7 @@ public class SettingsActivity extends Activity {
         LinearLayout add = Ui.card(c);
         siteInput = new EditText(c);
         siteInput.setTextColor(Ui.FG);
-        siteInput.setHintTextColor(0xFF8E8AA3);
+        siteInput.setHintTextColor(Ui.MUTED);
         siteInput.setHint("youtube.com или ссылка");
         siteInput.setTypeface(Typeface.MONOSPACE);
         siteInput.setTextSize(14);
@@ -686,7 +691,7 @@ public class SettingsActivity extends Activity {
     private void pageUpdate(Context c, LinearLayout col) {
         LinearLayout updCard = Ui.card(c);
         updStatus = Ui.text(c, "", 13, Ui.MUTED, false);
-        updCard.addView(Ui.text(c, "Dash " + verName(), 16, Ui.FG, true));
+        updCard.addView(Ui.text(c, "Velnori VPN " + verName(), 16, Ui.FG, true));
         updCard.addView(updStatus);
         updBtn = Ui.button(c, "Проверить обновление", false);
         updBtn.setOnClickListener(new View.OnClickListener() {
@@ -907,7 +912,7 @@ public class SettingsActivity extends Activity {
         shareButtons.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) {
             shareInfo.setText("Android не пускает трафик точки доступа в VPN без root. "
-                    + "Поэтому Dash поднимает прокси: на подключённом устройстве его нужно указать в настройках Wi-Fi.");
+                    + "Поэтому Velnori VPN поднимает прокси: на подключённом устройстве его нужно указать в настройках Wi-Fi.");
             return;
         }
         String where = ShareInfo.list().isEmpty()

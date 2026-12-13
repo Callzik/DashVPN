@@ -44,6 +44,7 @@ public class ServersActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.init(this);
         prefs = new Prefs(this);
         off = prefs.offServers();
         offAtStart = new java.util.HashSet<>(off);
@@ -488,7 +489,7 @@ public class ServersActivity extends Activity {
     /** Signal bars and ms in the ping colour, or a red dash when the server does not answer. */
     static View pingView(Context c, int p) {
         int q = quality(p);
-        int fg = p < 0 || q == 1 ? Ui.BAD : q == 2 ? Ui.WARN : GOOD;
+        int fg = p < 0 || q == 1 ? Ui.BAD : q == 2 ? Ui.WARN : Ui.light ? Ui.SECOND : GOOD;
         LinearLayout l = Ui.row(c);
         if (p > 0) {
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Ui.dp(c, 13), Ui.dp(c, 12));

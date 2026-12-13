@@ -17,7 +17,7 @@ import (
 
 // Start with Windows.
 //
-// Dash needs admin rights, and Windows does not start such programs from the Run key, so a
+// Velnori VPN needs admin rights, and Windows does not start such programs from the Run key, so a
 // Task Scheduler task with "run with highest privileges" starts it at logon, without a UAC prompt.
 // Because that task runs elevated silently, it must never point at a file other programs can
 // replace (Dash.exe usually sits in Downloads): the task starts a copy in Program Files, where
@@ -83,7 +83,7 @@ func SetAutostart(on bool) error {
 	}
 	exe, err := installSelf()
 	if err != nil {
-		return errors.New("не удалось скопировать Dash в Program Files: " + err.Error())
+		return errors.New("не удалось скопировать Velnori VPN в Program Files: " + err.Error())
 	}
 	sid, err := userSID()
 	if err != nil {
@@ -96,7 +96,7 @@ func SetAutostart(on bool) error {
 	}
 	xml := `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Dash: запуск VPN-клиента при входе в Windows</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Velnori VPN: запуск VPN-клиента при входе в Windows</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>` + html.EscapeString(logonUser) + `</UserId><Delay>PT5S</Delay></LogonTrigger>
   </Triggers>

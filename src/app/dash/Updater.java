@@ -118,7 +118,7 @@ public final class Updater {
         if (progress == 101) { retryInstall(act); return; }
         if (progress >= 0 || apkUrl.isEmpty()) return;
         if (!act.getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(act, "Разрешите Dash устанавливать обновления и нажмите «Обновить» ещё раз", Toast.LENGTH_LONG).show();
+            Toast.makeText(act, "Разрешите Velnori VPN устанавливать обновления и нажмите «Обновить» ещё раз", Toast.LENGTH_LONG).show();
             act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.getPackageName())));
             return;
         }

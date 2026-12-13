@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Closing the window hides Dash to the notification area; the VPN keeps running.
+// Closing the window hides Velnori VPN to the notification area; the VPN keeps running.
 // Real exit: "Выход" in the tray menu or "Отключить и выйти" on the page.
 
 const (
@@ -142,15 +142,15 @@ func tipText(v StateView) string {
 	switch v.State {
 	case StOn:
 		if v.Server != "" {
-			return "Dash — подключено · " + v.Server
+			return "Velnori VPN — подключено · " + v.Server
 		}
-		return "Dash — подключено"
+		return "Velnori VPN — подключено"
 	case StConnecting:
-		return "Dash — подключение…"
+		return "Velnori VPN — подключение…"
 	case StWaiting:
-		return "Dash — нет ответа от серверов"
+		return "Velnori VPN — нет ответа от серверов"
 	}
-	return "Dash — отключено"
+	return "Velnori VPN — отключено"
 }
 
 // watch keeps the tooltip in sync with the VPN state.
@@ -200,7 +200,7 @@ func (t *Tray) hintOnce() {
 	defer t.mu.Unlock()
 	t.nid.UFlags = nifInfo
 	t.nid.DwInfoFlags = niifInfo
-	copyUTF16(t.nid.SzInfoTitle[:], "Dash работает в фоне")
+	copyUTF16(t.nid.SzInfoTitle[:], "Velnori VPN работает в фоне")
 	copyUTF16(t.nid.SzInfo[:], "VPN не отключён. Открыть — щелчок по значку, выйти — правой кнопкой → «Выход».")
 	procShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&t.nid)))
 }
@@ -234,7 +234,7 @@ func (t *Tray) menu() {
 		p, _ := windows.UTF16PtrFromString(text)
 		procAppendMenu.Call(m, mfString, id, uintptr(unsafe.Pointer(p)))
 	}
-	add(idOpen, "Открыть Dash")
+	add(idOpen, "Открыть Velnori VPN")
 	if v.State == StOff {
 		add(idToggle, "Подключить")
 	} else {
