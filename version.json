@@ -1,9 +1,9 @@
 {
   "android": {
-    "version": "2.12.6",
-    "code": 70,
-    "url": "https://github.com/Callzik/DashVPN/releases/download/android-v2.12.6/Dash-2.12.6.apk",
-    "sha256": "dfe208974bb0943c9324e477cdaa884f9a6715d6cd1f0320234a5aaaed61471d"
+    "version": "2.12.7",
+    "code": 87,
+    "url": "https://github.com/Callzik/DashVPN/releases/download/android-v2.12.7/Dash-2.12.7.apk",
+    "sha256": "dc75f7ec511e78af056856389ad3b8ae3ec4bc9d46027fa5273725b580927932"
   },
   "windows": {
     "version": "1.11.6",
