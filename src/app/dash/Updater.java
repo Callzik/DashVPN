@@ -23,7 +23,7 @@ public final class Updater {
     // the same file from api.github.com, for providers that block raw.githubusercontent.com
     static final String VERSION_API = "https://api.github.com/repos/Callzik/DashVPN/contents/version.json";
     static final String ACTION_STATUS = "app.dash.INSTALL_STATUS";
-    static volatile boolean beta = true;
+    static volatile boolean beta = false;
     static volatile boolean checked;
 
     // state for Settings → Update
@@ -118,7 +118,7 @@ public final class Updater {
         if (progress == 101) { retryInstall(act); return; }
         if (progress >= 0 || apkUrl.isEmpty()) return;
         if (!act.getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(act, "Разрешите Velnori VPN устанавливать обновления и нажмите «Обновить» ещё раз", Toast.LENGTH_LONG).show();
+            Toast.makeText(act, "Разрешите Dash устанавливать обновления и нажмите «Обновить» ещё раз", Toast.LENGTH_LONG).show();
             act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.getPackageName())));
             return;
         }

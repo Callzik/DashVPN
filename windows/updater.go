@@ -46,7 +46,7 @@ type UpdateView struct {
 }
 
 func NewUpdater(dir string, log *Log) *Updater {
-	return &Updater{dir: dir, log: log, progress: -1, beta: true}
+	return &Updater{dir: dir, log: log, progress: -1, beta: strings.Contains(Version, "-beta.")}
 }
 
 func (u *Updater) View() UpdateView {

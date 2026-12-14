@@ -43,7 +43,7 @@ public class SettingsActivity extends Activity {
             "Приложения без VPN", "Раздача VPN", "Главный экран", "Серверы из подписки", "Обновление", "Журнал", "Остров и Now Bar", "Только через VPN", "Сайты без VPN"};
     private static final int[] ICONS = {IconView.SUBS, IconView.AUTO, IconView.ROUTE, IconView.APPS,
             IconView.SHARE, IconView.HOME, IconView.SERVERS, IconView.UPDATE, IconView.LOG, IconView.ISLAND, IconView.LOCK, IconView.GLOBE};
-    private static final int[] COLORS = {0xFF9378ED, 0xFFF2B544, 0xFF5AA9FF, 0xFFFF9F6B,
+    private static final int[] COLORS = {Ui.ACCENT, 0xFFF2B544, 0xFF5AA9FF, 0xFFFF9F6B,
             0xFF4FD1C5, 0xFFF27BB0, 0xFFB48CFF, 0xFF6BD68A, 0xFFF0716B, 0xFF5AA9FF, 0xFFF0716B, 0xFF6FC3FF};
     /** Extra words the search finds a page by: what is inside it, not only its title. */
     private static final String[] KEYS = {
@@ -70,7 +70,6 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        Ui.init(this);
         prefs = new Prefs(this);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -82,12 +81,10 @@ public class SettingsActivity extends Activity {
         scroll.addView(col);
         setContentView(scroll);
         showRoot();
-        if (getIntent().getBooleanExtra("subs", false)) open(P_SUBS);
     }
 
     @Override public void onBackPressed() {
         applySites();
-        if (page == P_SUBS && getIntent().getBooleanExtra("subs", false)) { finish(); return; }
         if (page != ROOT) {
             showRoot();
             enter(-1);
@@ -104,8 +101,6 @@ public class SettingsActivity extends Activity {
         page = ROOT;
         col.removeAllViews();
         col.addView(header(c, "Настройки", "версия " + verName()));
-        col.addView(Ui.text(c, "Оформление", 15, Ui.FG, true), Ui.lp(c, -1, -2, 14));
-        col.addView(Ui.styles(this), Ui.lp(c, -1, -2, 8));
 
         // subscriptions are the one thing every user touches, so they get the big card on top
         LinearLayout hero = new LinearLayout(c);
@@ -284,7 +279,7 @@ public class SettingsActivity extends Activity {
         final EditText in = new EditText(c);
         in.setBackground(null);
         in.setHint("Поиск настроек");
-        in.setHintTextColor(Ui.MUTED);
+        in.setHintTextColor(0xFF6F6B82);
         in.setTextColor(Ui.FG);
         in.setTextSize(16);
         in.setSingleLine(true);
@@ -344,14 +339,11 @@ public class SettingsActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
 
-        int color = big ? Ui.ACCENT : COLORS[id];
+        int color = COLORS[id];
         android.widget.FrameLayout tile = new android.widget.FrameLayout(c);
         tile.setBackground(Ui.round(c, (color & 0x00FFFFFF) | 0x26000000, big ? 15 : 13, 0));
         int ic = big ? 26 : 22;
-        int ink = Ui.light && !big ? android.graphics.Color.rgb(
-                android.graphics.Color.red(color) * 2 / 3, android.graphics.Color.green(color) * 2 / 3,
-                android.graphics.Color.blue(color) * 2 / 3) : color;
-        tile.addView(new IconView(c, ICONS[id], ink), new android.widget.FrameLayout.LayoutParams(Ui.dp(c, ic), Ui.dp(c, ic), android.view.Gravity.CENTER));
+        tile.addView(new IconView(c, ICONS[id], color), new android.widget.FrameLayout.LayoutParams(Ui.dp(c, ic), Ui.dp(c, ic), android.view.Gravity.CENTER));
         int ts = big ? 46 : 42;
         row.addView(tile, new LinearLayout.LayoutParams(Ui.dp(c, ts), Ui.dp(c, ts)));
 
@@ -359,19 +351,18 @@ public class SettingsActivity extends Activity {
         text.setOrientation(LinearLayout.VERTICAL);
         text.setPadding(Ui.dp(c, 14), 0, Ui.dp(c, 8), 0);
         TextView title = Ui.text(c, TITLES[id], big ? 18 : 16, Ui.FG, true);
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setSingleLine(true);
         text.addView(title);
         String subText = subtitle(id);
-        if (big || (id == P_UPDATE && !Updater.newVersion.isEmpty())) {
-            TextView sub = Ui.text(c, subText, 13, big ? Ui.MUTED : Ui.ACCENT, false);
-            sub.setMaxLines(2);
-            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // only news gets a second line: the menu is names and icons
+        if (id == P_UPDATE && !Updater.newVersion.isEmpty()) {
+            TextView sub = Ui.text(c, subText, 13, Ui.ACCENT, false);
+            sub.setSingleLine(true);
             text.addView(sub, Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
         }
         row.addView(text, Ui.weight());
 
-        row.addView(new IconView(c, IconView.CHEVRON, Ui.MUTED), new LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18)));
+        row.addView(new IconView(c, IconView.CHEVRON, 0xFF6F6B82), new LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18)));
         row.setContentDescription(TITLES[id] + ". " + subText);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { open(id); }
@@ -399,7 +390,7 @@ public class SettingsActivity extends Activity {
 
         subInput = new EditText(c);
         subInput.setTextColor(Ui.FG);
-        subInput.setHintTextColor(Ui.MUTED);
+        subInput.setHintTextColor(0xFF8E8AA3);
         subInput.setHint("Ссылка на подписку");
         subInput.setTypeface(Typeface.MONOSPACE);
         subInput.setTextSize(13);
@@ -516,7 +507,7 @@ public class SettingsActivity extends Activity {
         LinearLayout add = Ui.card(c);
         siteInput = new EditText(c);
         siteInput.setTextColor(Ui.FG);
-        siteInput.setHintTextColor(Ui.MUTED);
+        siteInput.setHintTextColor(0xFF8E8AA3);
         siteInput.setHint("youtube.com или ссылка");
         siteInput.setTypeface(Typeface.MONOSPACE);
         siteInput.setTextSize(14);
@@ -695,7 +686,7 @@ public class SettingsActivity extends Activity {
     private void pageUpdate(Context c, LinearLayout col) {
         LinearLayout updCard = Ui.card(c);
         updStatus = Ui.text(c, "", 13, Ui.MUTED, false);
-        updCard.addView(Ui.text(c, "Velnori VPN " + verName(), 16, Ui.FG, true));
+        updCard.addView(Ui.text(c, "Dash " + verName(), 16, Ui.FG, true));
         updCard.addView(updStatus);
         updBtn = Ui.button(c, "Проверить обновление", false);
         updBtn.setOnClickListener(new View.OnClickListener() {
@@ -916,7 +907,7 @@ public class SettingsActivity extends Activity {
         shareButtons.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) {
             shareInfo.setText("Android не пускает трафик точки доступа в VPN без root. "
-                    + "Поэтому Velnori VPN поднимает прокси: на подключённом устройстве его нужно указать в настройках Wi-Fi.");
+                    + "Поэтому Dash поднимает прокси: на подключённом устройстве его нужно указать в настройках Wi-Fi.");
             return;
         }
         String where = ShareInfo.list().isEmpty()

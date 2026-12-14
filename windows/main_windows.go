@@ -32,7 +32,7 @@ var (
 
 func msgBox(text string) {
 	t, _ := windows.UTF16PtrFromString(text)
-	c, _ := windows.UTF16PtrFromString("Velnori VPN")
+	c, _ := windows.UTF16PtrFromString("Dash")
 	procMessageBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
 }
 
@@ -45,7 +45,7 @@ func singleInstance(raise bool) bool {
 			return false
 		}
 		cls, _ := windows.UTF16PtrFromString("webview")
-		title, _ := windows.UTF16PtrFromString("Velnori VPN")
+		title, _ := windows.UTF16PtrFromString("Dash")
 		if h, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title))); h != 0 {
 			procShowWindow.Call(h, 9) // SW_RESTORE
 			procSetForegroun.Call(h)
@@ -72,7 +72,7 @@ func writeIfChanged(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-/* child processes die together with Velnori VPN, even if it is killed */
+/* child processes die together with Dash, even if it is killed */
 
 var job windows.Handle
 
@@ -123,7 +123,7 @@ func main() {
 		return
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		msgBox("Velnori VPN нужен запуск от имени администратора: без этого Windows не даёт создать VPN-подключение.")
+		msgBox("Dash нужен запуск от имени администратора: без этого Windows не даёт создать VPN-подключение.")
 		return
 	}
 	if err := prepareDataRoot(); err != nil {
@@ -153,7 +153,7 @@ func main() {
 		AutoFocus: true,
 		DataPath:  webviewDir(app.Dir),
 		WindowOptions: webview2.WindowOptions{
-			Title: "Velnori VPN", Width: 440, Height: 820, IconId: 2, Center: true,
+			Title: "Dash", Width: 440, Height: 820, IconId: 2, Center: true,
 		},
 	})
 	if w == nil {
@@ -202,7 +202,7 @@ func main() {
 		windows.CloseHandle(lock)
 		if err != nil {
 			app.Log.Add("Не удалось запустить новую версию: " + err.Error())
-			app.Upd.fail("Перезапустите Velnori VPN вручную")
+			app.Upd.fail("Перезапустите Dash вручную")
 			return
 		}
 		app.API.quit()

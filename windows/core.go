@@ -772,7 +772,7 @@ func (c *Core) startProc(g int, prefix, bin string, args []string, critical bool
 	release, err := verifyCore(bin)
 	if err != nil {
 		c.log.Add("Ядро не запущено: " + err.Error())
-		return nil, errors.New("ядро повреждено или подменено, переустановите Velnori VPN")
+		return nil, errors.New("ядро повреждено или подменено, переустановите Dash")
 	}
 	err = cmd.Start()
 	release()

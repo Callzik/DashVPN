@@ -7,17 +7,13 @@ c=$(sed -n 's/.*--version-code \([0-9]*\).*/\1/p' build.sh)
 w=$(sed -n 's/^const Version = "\(.*\)"/\1/p' windows/app.go)
 pattern='^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$'
 [[ "$a" =~ $pattern && "$w" =~ $pattern && "$c" =~ ^[0-9]+$ ]]
-apk="Velnori-$a.apk"
-zip="Velnori-Windows-$w.zip"
-mv "dist/Dash-$a.apk" "dist/$apk"
-if [[ -f "dist/Dash-Windows-$w.zip" ]]; then
-  mv "dist/Dash-Windows-$w.zip" "dist/$zip"
-fi
+apk="Dash-$a.apk"
+zip="Dash-Windows-$w.zip"
 tag="beta-$a"
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
 test -s "dist/$apk"
 files=("dist/$apk")
-title="Velnori VPN Beta · Android $a"
+title="Dash Beta · Android $a"
 test -s keystore/update-sign.key.enc
 test -n "$DASH_KS_PASS"
 # The signing helper expects version.json. Restore the checkout before staging the beta files.

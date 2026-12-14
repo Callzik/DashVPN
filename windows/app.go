@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-const Version = "1.11.7-beta.16"
+const Version = "1.11.7"
 
 //go:embed assets/rules/*.srs
 var rulesFS embed.FS
@@ -58,7 +58,7 @@ func NewApp(binDir string, connect bool) (*App, error) {
 		return nil, err
 	}
 	a.Addr = addr
-	a.Log.Add("Velnori VPN " + Version + " для Windows")
+	a.Log.Add("Dash " + Version + " для Windows")
 	if d := a.Prefs.Get(); d.SeenVer == "" && len(d.Subs) == 0 {
 		a.Prefs.Update(func(d *PrefsData) { d.SeenVer = Version }) // fresh install: nothing is new
 	}

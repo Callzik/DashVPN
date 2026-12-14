@@ -63,8 +63,7 @@ public class TileGrid extends ViewGroup {
         setClipChildren(false);
         ghost.setStyle(Paint.Style.STROKE);
         ghost.setStrokeWidth(Ui.dp(c, 1.5f));
-        ghost.setColor(Ui.ACCENT);
-        ghost.setAlpha(153);
+        ghost.setColor(0x998B7CFF);
         ghost.setPathEffect(new DashPathEffect(new float[]{Ui.dp(c, 6), Ui.dp(c, 5)}, 0));
     }
 

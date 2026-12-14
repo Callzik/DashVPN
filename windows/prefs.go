@@ -20,7 +20,6 @@ type Prefs struct {
 }
 
 type PrefsData struct {
-	Design        string            `json:"design,omitempty"`
 	Subs          []string          `json:"subs"`
 	AllowHTTPSubs bool              `json:"allow_http_subs"`
 	Names         map[string]string `json:"names"`

@@ -35,16 +35,14 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private View mainView, onboardingView;
 
-    private TextView title, subtitle, banner, wlBadge, srvName, srvSub, errorText;
-    private boolean wideServer;
+    private TextView netChip, title, subtitle, banner, wlBadge, srvName, srvSub, srvBadge, errorText;
     private TextView speedVal, trafficVal, ipFlag, ipText, ipCountry;
     private TileGrid grid;
     private LinearLayout editBar;
     private TextView editAdd, editRemove;
     private String tilesSig;
     private PowerButton power;
-    private String createdStyle;
-    private RateCard download, upload;
+    private StarField stars;
     private FrameLayout srvFlag;
     private LinearLayout srvPing;
     private String srvKey = "";
@@ -65,7 +63,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        Ui.init(this);
         prefs = new Prefs(this);
         Window w = getWindow();
         w.setStatusBarColor(Ui.BG);
@@ -73,7 +70,8 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         setContentView(root);
-        createdStyle = Ui.design;
+        stars = new StarField(this);
+        root.addView(stars);
         mainView = buildMain();
         onboardingView = buildOnboarding();
         root.addView(mainView);
@@ -130,7 +128,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (!createdStyle.equals(Ui.preference(this))) { recreate(); return; }
         AppState.addListener(listener);
         handler.post(ticker);
         if (grid != null) rebuildTiles();
@@ -159,47 +156,33 @@ public class MainActivity extends Activity {
         sv.setFillViewport(true);
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        int margin = Ui.dp(c, getResources().getConfiguration().screenWidthDp < 360 ? 14 : 18);
-        col.setPadding(margin, Ui.dp(c, 12), margin, Ui.dp(c, 18));
+        col.setPadding(Ui.dp(c, 22), Ui.dp(c, 22), Ui.dp(c, 22), Ui.dp(c, 22));
         col.setClipToPadding(false); // the tile grid reaches into the padding to draw its edit frame
         col.setClipChildren(false);
         sv.addView(col, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // header: logo + wordmark + settings
+        // header: comet logo + wordmark + settings
         LinearLayout top = Ui.row(c);
         ImageView logo = new ImageView(c);
         logo.setImageResource(R.drawable.ic_logo);
-        logo.setColorFilter(Ui.ACCENT);
         top.addView(logo, new LinearLayout.LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30)));
-        TextView word = Ui.text(c, "Velnori", 24, Ui.FG, true);
+        TextView word = Ui.text(c, "dash", 24, Ui.FG, true);
         word.setLetterSpacing(-0.02f);
-        word.setMaxLines(1);
-        word.setAutoSizeTextTypeUniformWithConfiguration(14, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         word.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 8), 0);
-        top.addView(word, new LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1f));
-        word.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout settings = Ui.row(c);
-        settings.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 10), 0);
-        settings.setBackground(Ui.round(c, Ui.SURFACE, 22, Ui.LINE));
-        View swatch = new View(c);
-        android.graphics.drawable.GradientDrawable palette = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{Ui.ACCENT, Ui.SECOND});
-        palette.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        swatch.setBackground(palette);
-        settings.addView(swatch, new LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16)));
-        TextView theme = Ui.text(c, Ui.design, 13, Ui.FG, true);
-        theme.setPadding(Ui.dp(c, 8), 0, Ui.dp(c, 6), 0);
-        settings.addView(theme);
-        settings.addView(new IconView(c, IconView.CHEVRON, Ui.MUTED), new LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16)));
-        settings.setContentDescription("Оформление, " + Ui.design);
-        settings.setFocusable(true);
+        top.addView(word);
+        netChip = Ui.text(c, "", 12, Ui.MUTED, false); // version lives in Settings only
+        top.addView(netChip, Ui.weight());
+        FrameLayout settings = new FrameLayout(c);
+        settings.setBackground(Ui.round(c, Ui.SURFACE, 14, Ui.LINE));
+        settings.addView(new SlidersIcon(c), new FrameLayout.LayoutParams(Ui.dp(c, 20), Ui.dp(c, 20), Gravity.CENTER));
+        settings.setContentDescription("Настройки");
         settings.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
         });
-        top.addView(settings, new LinearLayout.LayoutParams(-2, Ui.dp(c, 44)));
+        top.addView(settings, new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
         col.addView(top);
 
-        // hero: power button + status + timer
+        // hero: orbit button + status + timer
         LinearLayout hero = new LinearLayout(c);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER);
@@ -207,24 +190,19 @@ public class MainActivity extends Activity {
         power.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggle(); }
         });
-        int height = getResources().getConfiguration().screenHeightDp;
-        int buttonHeight = Math.max(170, Math.min(Math.min(265, height / 3), height - 490));
-        hero.addView(power, new LinearLayout.LayoutParams(-1, Ui.dp(c, buttonHeight)));
-        title = Ui.text(c, "Отключено", 25, Ui.FG, true);
+        hero.addView(power, new LinearLayout.LayoutParams(Ui.dp(c, 270), Ui.dp(c, 270)));
+        title = Ui.text(c, "Отключено", 32, Ui.FG, true);
         title.setLetterSpacing(-0.02f);
-        title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         title.setGravity(Gravity.CENTER);
         hero.addView(title, Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 14));
         subtitle = Ui.text(c, "", 15, Ui.MUTED, false);
         subtitle.setGravity(Gravity.CENTER);
-        subtitle.setFontFeatureSettings("tnum");
-        if (Ui.pro) subtitle.setTypeface(Typeface.MONOSPACE);
         hero.addView(subtitle, Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6));
         errorText = Ui.text(c, "", 14, Ui.BAD, false);
         errorText.setGravity(Gravity.CENTER);
         hero.addView(errorText, Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
-        // Wrap long phases and errors before distributing the viewport's remaining height.
-        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(-1, -2, 1f);
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        hero.setMinimumHeight(Ui.dp(c, 420));
         hero.setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 12));
         col.addView(hero, heroLp);
 
@@ -307,46 +285,7 @@ public class MainActivity extends Activity {
         col.addView(grid, gp);
         rebuildTiles();
 
-        LinearLayout screen = new LinearLayout(c);
-        screen.setOrientation(LinearLayout.VERTICAL);
-        screen.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
-        LinearLayout nav = Ui.row(c);
-        View border = new View(c);
-        border.setBackgroundColor(Ui.LINE);
-        screen.addView(border, new LinearLayout.LayoutParams(-1, Ui.dp(c, 1)));
-        nav.setBackgroundColor(Ui.SURFACE);
-        String[] labels = {"Главная", "Серверы", "Подписки", "Настройки"};
-        int[] icons = {IconView.HOME, IconView.GLOBE, IconView.SUBS};
-        for (int i = 0; i < labels.length; i++) {
-            final int tab = i;
-            LinearLayout item = new LinearLayout(c);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            int color = i == 0 ? Ui.ACCENT : Ui.MUTED;
-            FrameLayout icon = new FrameLayout(c);
-            if (i == 0) icon.setBackground(Ui.round(c, Ui.ACCENT_TINT, 16, 0));
-            icon.addView(i == 3 ? new SlidersIcon(c) : new IconView(c, icons[i], color),
-                    new FrameLayout.LayoutParams(Ui.dp(c, 21), Ui.dp(c, 21), Gravity.CENTER));
-            item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(c, 54), Ui.dp(c, 30)));
-            TextView label = Ui.text(c, labels[i], 12, color, true);
-            label.setGravity(Gravity.CENTER);
-            label.setMaxLines(1);
-            label.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-            item.addView(label, Ui.lp(c, -1, Ui.dp(c, 22), 2));
-            item.setSelected(i == 0);
-            item.setFocusable(true);
-            item.setContentDescription(labels[i]);
-            item.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    if (tab == 0) sv.smoothScrollTo(0, 0);
-                    else if (tab == 1) startActivity(new Intent(MainActivity.this, ServersActivity.class));
-                    else startActivity(new Intent(MainActivity.this, SettingsActivity.class).putExtra("subs", tab == 2));
-                }
-            });
-            nav.addView(item, new LinearLayout.LayoutParams(0, Ui.dp(c, 66), 1f));
-        }
-        screen.addView(nav);
-        return screen;
+        return sv;
     }
 
     /** Re-creates the tiles when the layout changed elsewhere; references of hidden tiles become null. */
@@ -355,7 +294,6 @@ public class MainActivity extends Activity {
         String sig = Tiles.signature(prefs);
         if (sig.equals(tilesSig)) return;
         tilesSig = sig;
-        download = upload = null;
         wlBadge = speedVal = trafficVal = ipFlag = ipText = ipCountry = srvName = srvSub = null;
         srvFlag = null;
         srvPing = null;
@@ -396,17 +334,6 @@ public class MainActivity extends Activity {
                 return t;
             }
             case Tiles.SPEED: {
-                download = upload = null;
-                speedVal = null;
-                if (w == 4 && h == 2) {
-                    LinearLayout pair = Ui.row(c);
-                    download = new RateCard(c, "↙ Загрузка", Ui.ACCENT);
-                    upload = new RateCard(c, "↗ Отдача", Ui.SECOND);
-                    pair.addView(download, new LinearLayout.LayoutParams(0, -1, 1f));
-                    pair.addView(new View(c), new LinearLayout.LayoutParams(Ui.dp(c, 10), 1));
-                    pair.addView(upload, new LinearLayout.LayoutParams(0, -1, 1f));
-                    return pair;
-                }
                 LinearLayout t = statTile(w == 1 ? "Мбит/с" : "Скорость, Мбит/с", h);
                 speedVal = statValue(t, true, h);
                 return t;
@@ -464,7 +391,7 @@ public class MainActivity extends Activity {
                 LinearLayout srv = new LinearLayout(c);
                 srv.setOrientation(w == 1 || (w == 2 && h == 2) ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
                 srv.setGravity(w == 1 ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
-                srv.setBackground(Ui.round(c, Ui.SURFACE, 18, Ui.LINE));
+                srv.setBackground(Ui.round(c, 0xD113121A, 18, Ui.LINE));
                 srv.setPadding(Ui.dp(c, w == 1 ? 6 : 13), Ui.dp(c, 6), Ui.dp(c, w == 1 ? 6 : 16), Ui.dp(c, 6));
                 srvFlag = new FrameLayout(c);
                 srvFlag.setBackground(Ui.round(c, Ui.SURFACE2, 12, 0));
@@ -479,10 +406,9 @@ public class MainActivity extends Activity {
                 srvSub = Ui.text(c, "", 13, Ui.MUTED, false);
                 srvSub.setSingleLine(true);
                 srvSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                wideServer = w >= 3;
-                srvText.addView(srvSub);
                 srvText.addView(srvName);
-                srvSub.setVisibility(wideServer ? View.VISIBLE : View.GONE);
+                srvText.addView(srvSub, Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
+                srvSub.setVisibility(w >= 3 ? View.VISIBLE : View.GONE);
                 srv.addView(srvText, srv.getOrientation() == LinearLayout.HORIZONTAL ? Ui.weight()
                         : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 srvPing = Ui.row(c);
@@ -494,13 +420,6 @@ public class MainActivity extends Activity {
                 } else {
                     srv.addView(srvPing);
                 }
-                if (w == 4) {
-                    LinearLayout.LayoutParams arrow = new LinearLayout.LayoutParams(Ui.dp(c, 17), Ui.dp(c, 17));
-                    arrow.leftMargin = Ui.dp(c, 6);
-                    srv.addView(new IconView(c, IconView.CHEVRON, Ui.MUTED), arrow);
-                }
-                srv.setFocusable(true);
-                if (w == 1) srv.setContentDescription("Серверы");
                 srvPing.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         BoxVpnService s = BoxVpnService.instance;
@@ -565,7 +484,7 @@ public class MainActivity extends Activity {
             p.setStyle(android.graphics.Paint.Style.STROKE);
             p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
             p.setStrokeWidth(Ui.dp(c, 2));
-            p.setColor(Ui.MUTED);
+            p.setColor(Ui.FG);
         }
         @Override protected void onDraw(android.graphics.Canvas cv) {
             float u = getWidth() / 24f;
@@ -583,28 +502,33 @@ public class MainActivity extends Activity {
         int s = AppState.vpn;
         power.setState(s);
 
-        title.setTextColor(s == AppState.WAITING ? Ui.WARN : s == AppState.ON
-                ? (Ui.light ? Ui.SECOND : 0xFF65DDCD) : Ui.FG);
-        subtitle.setTextSize(s == AppState.ON && !Ui.pro ? 17 : 15);
-        String status;
+        stars.setMode(s);
+        int[] pl = new int[2], sl = new int[2];
+        power.getLocationInWindow(pl);
+        stars.getLocationInWindow(sl);
+        if (power.getWidth() > 0) stars.setCenter(pl[0] - sl[0] + power.getWidth() / 2f, pl[1] - sl[1] + power.getHeight() / 2f);
+
+        title.setTextColor(s == AppState.WAITING ? Ui.WARN : Ui.FG);
+        title.setTextSize(s == AppState.ON ? 36 : 32);
+        title.setFontFeatureSettings(s == AppState.ON ? "tnum" : null);
+        subtitle.setTypeface(s == AppState.ON ? Typeface.MONOSPACE : Typeface.DEFAULT);
         switch (s) {
             case AppState.CONNECTING:
-                status = "Подключение…";
+                title.setText("Подключение…");
                 subtitle.setText(AppState.phase);
                 break;
             case AppState.ON:
-                status = "Подключено";
-                String elapsed = duration(System.currentTimeMillis() - AppState.since);
-                subtitle.setText(Ui.pro && Stats.hasTraffic ? elapsed + "  ↓ " + Stats.bytes(Stats.down)
-                        + "  ↑ " + Stats.bytes(Stats.up) : elapsed);
+                // the glowing planet already says "connected": the timer is the title, speed below it
+                title.setText(duration(System.currentTimeMillis() - AppState.since));
+                subtitle.setText(Stats.hasTraffic ? "↓ " + rate(Stats.downRate) + "    ↑ " + rate(Stats.upRate) : "");
                 break;
             case AppState.WAITING:
-                status = AppState.wl == AppState.WL_NONET ? "Ожидание сети" : "Нет ответа";
+                title.setText(AppState.wl == AppState.WL_NONET ? "Ожидание сети" : "Нет ответа");
                 subtitle.setText(AppState.phase);
                 break;
             default:
                 String net = currentNetGuess();
-                status = AppState.pausedUntil > 0 ? "Пауза" : "Отключено";
+                title.setText(AppState.pausedUntil > 0 ? "Пауза" : "Отключено");
                 if (AppState.pausedUntil > 0) {
                     subtitle.setText("Включится сам в " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
                             .format(new java.util.Date(AppState.pausedUntil)));
@@ -612,7 +536,6 @@ public class MainActivity extends Activity {
                     subtitle.setText("none".equals(net) ? "Нет сети" : "");
                 }
         }
-        if (!status.contentEquals(title.getText())) title.setText(status);
         errorText.setText(s == AppState.OFF ? AppState.error : "");
         errorText.setVisibility(s == AppState.OFF && !AppState.error.isEmpty() ? View.VISIBLE : View.GONE);
 
@@ -623,7 +546,7 @@ public class MainActivity extends Activity {
             banner.setText(AppState.banner);
             boolean ok = AppState.bannerTone == 1;
             banner.setBackground(Ui.round(this, ok ? Ui.ACCENT_TINT : Ui.WARN_TINT, 14, 0));
-            banner.setTextColor(ok ? Ui.ACCENT : Ui.WARN_FG);
+            banner.setTextColor(ok ? 0xFFD9D3FF : Ui.WARN_FG);
         }
 
         boolean on = s == AppState.ON;
@@ -647,15 +570,14 @@ public class MainActivity extends Activity {
         boolean manual = !AppState.pinned.isEmpty();
         String name = on && !AppState.serverName.isEmpty() ? AppState.serverName : manual ? AppState.pinned : "";
         String[] fl = name.isEmpty() ? new String[]{"", ""} : ServersActivity.splitFlag(name);
-        srvName.setText(name.isEmpty() ? (wideServer ? "Автовыбор" : "Авто") : fl[1]);
-        srvSub.setText(on && AppState.switching ? "Проверка серверов…" : name.isEmpty() ? "Сервер"
-                : manual ? "Вручную" : "Автоматически");
+        srvName.setText(name.isEmpty() ? "Авто" : fl[1]);
+        srvSub.setText(on && AppState.switching ? "Проверка серверов…" : name.isEmpty() ? "" : manual ? "Вручную" : "Авто");
+        srvSub.setVisibility(srvSub.getText().length() > 0 ? View.VISIBLE : View.GONE);
         int ping = on && !AppState.pingingCurrent ? AppState.ping : 0;
-        String key = name + "|" + on + "|" + ping + "|" + (on && AppState.pingingCurrent);
+        String key = name + "|" + ping + "|" + (on && AppState.pingingCurrent);
         if (!key.equals(srvKey)) { // rebuild the flag and ping only when they change
             srvKey = key;
             Context c = this;
-            srvFlag.setBackground(Ui.round(c, name.isEmpty() ? Ui.ACCENT_TINT : Ui.SURFACE2, 12, 0));
             srvFlag.removeAllViews();
             if (name.isEmpty()) {
                 srvFlag.addView(new IconView(c, IconView.AUTO, Ui.ACCENT), new FrameLayout.LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22), Gravity.CENTER));
@@ -667,25 +589,22 @@ public class MainActivity extends Activity {
                 srvFlag.addView(f, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
             srvPing.removeAllViews();
-            srvPing.setMinimumHeight(Ui.dp(c, wideServer ? 44 : 0));
-            srvPing.setClickable(on && !AppState.pingingCurrent);
-            srvPing.setFocusable(on && !AppState.pingingCurrent);
-            srvPing.setContentDescription(!on ? null : AppState.pingingCurrent ? "Проверка пинга"
-                    : (ping > 0 ? ping + " мс. " : "") + "Проверить пинг");
             if (on && AppState.pingingCurrent) srvPing.addView(Ui.text(c, "…", 14, Ui.MUTED, true));
-            else if (ping != 0) srvPing.addView(ServersActivity.pingView(c, ping, wideServer));
-            else if (on && wideServer) srvPing.addView(Ui.text(c, "Пинг", 13, Ui.MUTED, true));
+            else if (ping != 0) srvPing.addView(ServersActivity.pingView(c, ping));
         }
     }
 
+    /** Bytes/s for the line under the timer: "310 КБ/с", "4.2 МБ/с". */
+    private static String rate(long b) {
+        if (b < 1024) return b + " Б/с";
+        if (b < 1024 * 1024) return Math.round(b / 1024.0) + " КБ/с";
+        double m = b / (1024.0 * 1024);
+        return String.format(java.util.Locale.ROOT, m < 10 ? "%.1f МБ/с" : "%.0f МБ/с", m);
+    }
+
     private void renderStats(boolean on) {
-        if (download != null) {
-            download.update(on && Stats.hasTraffic, Stats.downRate);
-            upload.update(on && Stats.hasTraffic, Stats.upRate);
-        }
         if (speedVal != null) {
-            speedVal.setText(on && Stats.hasTraffic
-                    ? ("↓" + Stats.mbit(Stats.downRate) + " ↑" + Stats.mbit(Stats.upRate)).replace('.', ',') : "—");
+            speedVal.setText(on && Stats.hasTraffic ? "↓" + Stats.mbit(Stats.downRate) + " ↑" + Stats.mbit(Stats.upRate) : "—");
         }
         if (trafficVal != null) {
             trafficVal.setText(on && Stats.hasTraffic ? "↓" + Stats.bytes(Stats.down) + " ↑" + Stats.bytes(Stats.up) : "—");
@@ -783,27 +702,18 @@ public class MainActivity extends Activity {
         sv.setFillViewport(true);
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(c, 20), Ui.dp(c, 28), Ui.dp(c, 20), Ui.dp(c, 24));
+        col.setPadding(Ui.dp(c, 20), Ui.dp(c, 56), Ui.dp(c, 20), Ui.dp(c, 24));
         sv.addView(col, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout brand = Ui.row(c);
-        ImageView logo = new ImageView(c);
-        logo.setImageResource(R.drawable.ic_logo);
-        logo.setColorFilter(Ui.ACCENT);
-        brand.addView(logo, new LinearLayout.LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30)));
-        TextView word = Ui.text(c, "Velnori", 24, Ui.FG, true);
-        word.setPadding(Ui.dp(c, 10), 0, 0, 0);
-        brand.addView(word);
-        col.addView(brand);
-        col.addView(Ui.text(c, "Добавьте подписку", 28, Ui.FG, true), Ui.lp(c, -1, -2, 32));
-        TextView lead = Ui.text(c, "Вставьте ссылку на подписку или ключ от VPN-провайдера. Поддерживаются VLESS, VMess, Trojan, SS и HY2.", 15, Ui.MUTED, false);
+        col.addView(Ui.text(c, "Добавьте подписку", 28, Ui.FG, true));
+        TextView lead = Ui.text(c, "Вставьте ссылку от VPN-провайдера. Подойдут ссылки на подписку и ключи vless, vmess, trojan, ss, hy2.", 15, Ui.MUTED, false);
         lead.setLineSpacing(0, 1.2f);
         col.addView(lead, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12));
 
-        col.addView(Ui.text(c, "Ссылка или ключ", 14, Ui.FG, true), Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 28));
+        col.addView(Ui.text(c, "Ссылка", 14, Ui.FG, true), Ui.lp(c, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 28));
         subInput = new EditText(c);
         subInput.setHint("https://… или vless://…");
-        subInput.setHintTextColor(Ui.MUTED);
+        subInput.setHintTextColor(0xFF8E8AA3);
         subInput.setTextColor(Ui.FG);
         subInput.setTypeface(Typeface.MONOSPACE);
         subInput.setTextSize(14);
@@ -815,14 +725,6 @@ public class MainActivity extends Activity {
         col.addView(subInput, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 10));
         subError = Ui.text(c, "", 13, Ui.BAD, false);
         subError.setVisibility(View.GONE);
-        subError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        subInput.addTextChangedListener(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                subError.setVisibility(View.GONE);
-            }
-            public void afterTextChanged(android.text.Editable s) {}
-        });
         col.addView(subError, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
 
         TextView paste = Ui.button(c, "Вставить из буфера", false);
@@ -839,20 +741,12 @@ public class MainActivity extends Activity {
         });
         col.addView(paste, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12));
 
-        TextView go = Ui.button(c, "Добавить подписку", true);
-        go.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { saveSubscription(); }
-        });
-        col.addView(go, Ui.lp(c, -1, -2, 12));
-        col.addView(Ui.text(c, "При обновлении подписки провайдер получит идентификатор устройства, модель и версию ОС.",
-                13, Ui.MUTED, false), Ui.lp(c, -1, -2, 12));
-
         View spacer = new View(c);
         col.addView(spacer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout setup = Ui.card(c);
         setup.setPadding(Ui.dp(c, 16), Ui.dp(c, 16), Ui.dp(c, 16), Ui.dp(c, 16));
-        setup.addView(Ui.text(c, "Настройки по умолчанию", 14, Ui.MUTED, true));
+        setup.addView(Ui.text(c, "Настроится само", 14, Ui.MUTED, true));
         String[] items = {"Российские сайты — без VPN", "Самый быстрый сервер — автоматически", "Белые списки — переход на LTE"};
         for (String it : items) {
             TextView t = Ui.text(c, "✓  " + it, 15, Ui.FG, false);
@@ -860,6 +754,11 @@ public class MainActivity extends Activity {
         }
         col.addView(setup, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 24));
 
+        TextView go = Ui.button(c, "Продолжить", true);
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { saveSubscription(); }
+        });
+        col.addView(go, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 16));
         return sv;
     }
 

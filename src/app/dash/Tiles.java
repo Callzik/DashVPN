@@ -88,12 +88,7 @@ final class Tiles {
                 if (known(id) && !order.contains(id)) { order.add(id); on.add(o); }
             }
         } else {
-            out.add(new Item(SERVER, true, 0, 0, 4, 1));
-            out.add(new Item(SPEED, true, 0, 1, 4, 2));
-            out.add(new Item(WL, true, 0, 3, 2, 1));
-            out.add(new Item(TRAFFIC, true, 2, 3, 2, 1));
-            out.add(new Item(IP, true, 0, 4, 4, 1));
-            return;
+            for (String id : new String[]{WL, SPEED, TRAFFIC, IP, SERVER}) { order.add(id); on.add(true); }
         }
         int row = 0, col = 0;
         for (int i = 0; i < order.size(); i++) {

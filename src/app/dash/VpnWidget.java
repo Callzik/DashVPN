@@ -80,30 +80,30 @@ public class VpnWidget extends AppWidgetProvider {
 
         String title;
         CharSequence status = place;
-        int titleColor = 0xFFF2F2F5, btnBg, iconColor;
+        int titleColor = Ui.FG, btnBg, iconColor;
         switch (state) {
             case AppState.ON:
                 title = null;
                 btnBg = R.drawable.widget_btn_on;
-                iconColor = 0xFF0B0B0F;
+                iconColor = Ui.BG;
                 break;
             case AppState.CONNECTING:
                 title = "Подключение…";
                 if (AppState.switching || server.isEmpty()) status = "Проверка серверов";
                 btnBg = R.drawable.widget_btn_wait;
-                iconColor = 0xFF8B7CFF;
+                iconColor = Ui.ACCENT;
                 break;
             case AppState.WAITING:
                 title = "Нет ответа";
                 btnBg = R.drawable.widget_btn_warn;
-                iconColor = 0xFFF2B544;
+                iconColor = Ui.WARN;
                 break;
             default:
                 title = paused ? "Пауза" : "Отключено";
-                titleColor = 0xFF9C98B0;
+                titleColor = Ui.MUTED;
                 if (!paused && !AppState.error.isEmpty()) status = red(AppState.error);
                 btnBg = R.drawable.widget_btn_off;
-                iconColor = 0xFF9C98B0;
+                iconColor = Ui.MUTED;
         }
         if (title == null) {
             long since = AppState.since > 0 ? AppState.since : System.currentTimeMillis();
@@ -136,7 +136,7 @@ public class VpnWidget extends AppWidgetProvider {
         int ping = state == AppState.ON && !AppState.pingingCurrent ? AppState.ping : 0;
         if (ping != 0) {
             v.setTextViewText(R.id.widget_ping, ping > 0 ? String.valueOf(ping) : "—");
-            v.setTextColor(R.id.widget_ping, ping < 0 || ping >= 400 ? 0xFFF0716B : ping >= 300 ? 0xFFF2B544 : GOOD);
+            v.setTextColor(R.id.widget_ping, ping < 0 || ping >= 400 ? Ui.BAD : ping >= 300 ? Ui.WARN : GOOD);
             v.setViewVisibility(R.id.widget_ping, View.VISIBLE);
         } else {
             v.setViewVisibility(R.id.widget_ping, View.GONE);
@@ -166,7 +166,7 @@ public class VpnWidget extends AppWidgetProvider {
 
     private static CharSequence red(String s) {
         SpannableString sp = new SpannableString(s);
-        sp.setSpan(new ForegroundColorSpan(0xFFF0716B), 0, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sp.setSpan(new ForegroundColorSpan(Ui.BAD), 0, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return sp;
     }
 
@@ -198,7 +198,7 @@ public class VpnWidget extends AppWidgetProvider {
             return null;
         }
         Canvas cv = new Canvas(b);
-        cv.drawColor(0xFF0B0B0F);
+        cv.drawColor(Ui.BG);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         // centre of the power button: 10dp padding + 22dp radius from the left edge; square ones: middle, a bit up
         float bx = big ? w / 2f : 32 * k, by = big ? h * (kind == BIG ? 0.42f : 0.38f) : h / 2f;
