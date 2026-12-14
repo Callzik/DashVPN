@@ -6,8 +6,8 @@
     "sha256": "dc75f7ec511e78af056856389ad3b8ae3ec4bc9d46027fa5273725b580927932"
   },
   "windows": {
-    "version": "1.11.6",
-    "url": "https://github.com/Callzik/DashVPN/releases/download/windows-v1.11.6/Dash-Windows-1.11.6.zip",
-    "sha256": "96fd915bc5be012c679a4428b6929b69db05d6d7bb41595baaff1cf4810ca1c9"
+    "version": "1.11.7",
+    "url": "https://github.com/Callzik/DashVPN/releases/download/windows-v1.11.7/Dash-Windows-1.11.7.zip",
+    "sha256": "a316ad509259cdebd174e3a890963d9bfe47958d016608097933dc37450980bd"
   }
 }
