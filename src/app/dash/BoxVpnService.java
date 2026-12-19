@@ -89,7 +89,7 @@ public class BoxVpnService extends VpnService {
     private String lastIfaceLine = "";
 
     private Prefs prefs;
-    private Clash clash;
+    private volatile Clash clash;
 
     /** Clash API of the running core, null when stopped. */
     Clash clashApi() { return running ? clash : null; }
@@ -713,6 +713,36 @@ public class BoxVpnService extends VpnService {
             }
         }, 20, 20, TimeUnit.SECONDS);
         coreUp = true;
+        checkTunnelDns(clash);
+    }
+
+    // Run once per core, outside the watchdog and service command queue.
+    private void checkTunnelDns(final Clash c) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Thread.sleep(2000);
+                    if (c == null || clashApi() != c || AppState.vpn != AppState.ON) return;
+                    if (c.resolves()) {
+                        if (clashApi() == c) AppState.log("Диагностика: DNS через VPN отвечает");
+                        return;
+                    }
+                    if (c == null || clashApi() != c || AppState.vpn != AppState.ON) return;
+                    AppState.log("Диагностика: DNS не ответил, проверяю резервный адрес через VPN");
+                    c.dnsMode(ConfigBuilder.BACKUP_MODE);
+                    boolean ok = c.resolves();
+                    if (clashApi() != c) return;
+                    if (ok) {
+                        AppState.log("Диагностика: резервный DNS через VPN отвечает");
+                    } else {
+                        c.dnsMode("Rule");
+                        AppState.log("Диагностика: оба адреса DNS не ответили, возвращён основной");
+                    }
+                } catch (Exception e) {
+                    if (clashApi() == c) AppState.log("Диагностика: ошибка проверки DNS (" + e.getClass().getSimpleName() + ")");
+                }
+            }
+        }, "tunnel-dns").start();
     }
 
     /* ---------- watchdog: notice a dead server in seconds, not at the next 3-minute check ---------- */
@@ -1585,6 +1615,7 @@ public class BoxVpnService extends VpnService {
                     // A Go crash dumps every goroutine (thousands of lines) and would push its own
                     // first lines, the actual cause, out of the 400-line journal. Keep only the head.
                     int crashLines = -1;
+                    boolean seenTcp = false, seenUdp = false;
                     while ((line = r.readLine()) != null) {
                         String l = stripAnsi(line);
                         if (crashLines < 0 && isCrashStart(l)) crashLines = 0;
@@ -1592,6 +1623,18 @@ public class BoxVpnService extends VpnService {
                             if (crashLines++ < CRASH_KEEP) AppState.log(l);
                             else skipped++;
                             continue;
+                        }
+                        // Mark the first application traffic separately from internal
+                        // URL tests. Never copy the destination into this diagnostic.
+                        if (l.contains("inbound/tun[tun-in]: inbound ")) {
+                            if (!seenTcp && l.contains("inbound connection from ")) {
+                                seenTcp = true;
+                                AppState.log("Диагностика: TCP поступает в туннель");
+                            }
+                            if (!seenUdp && l.contains("inbound packet connection from ")) {
+                                seenUdp = true;
+                                AppState.log("Диагностика: UDP поступает в туннель");
+                            }
                         }
                         // keep URL-test results and problems, drop per-connection noise
                         if (l.startsWith("DEBUG") && !l.contains("unavailable") && !l.contains("available:")) continue;
@@ -1833,8 +1876,8 @@ public class BoxVpnService extends VpnService {
         if (tunPfd != null) return tunPfd;
         Builder b = new Builder();
         b.setSession(getString(R.string.app_name));
-        int mtu = req.optInt("mtu", 9000);
-        b.setMtu(mtu > 0 ? mtu : 9000);
+        int mtu = req.optInt("mtu", ConfigBuilder.TUN_MTU);
+        b.setMtu(mtu > 0 ? mtu : ConfigBuilder.TUN_MTU);
         boolean v6 = false;
         JSONArray a4 = req.optJSONArray("inet4");
         JSONArray a6 = req.optJSONArray("inet6");
@@ -1873,7 +1916,7 @@ public class BoxVpnService extends VpnService {
         tunPfd = b.establish();
         if (tunPfd == null) AppState.log("Система не дала создать VPN-интерфейс");
         else {
-            AppState.log("VPN-интерфейс создан");
+            AppState.log("Диагностика: VPN-интерфейс создан, gVisor, MTU " + mtu);
             unlock(); // the tunnel replaced it
         }
         return tunPfd;

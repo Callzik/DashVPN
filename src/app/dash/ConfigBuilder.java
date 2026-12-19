@@ -8,6 +8,8 @@ import java.util.Map;
 public final class ConfigBuilder {
     public static final String GROUP_REGULAR = "auto-regular";
     public static final String GROUP_LTE = "auto-lte";
+    static final String BACKUP_MODE = "BackupDNS";
+    static final int TUN_MTU = 1400;
     public static final String SELECTOR = "proxy";
     public static final int CLASH_PORT = 19190;
     /** Local proxy only Dash uses (password = Clash secret) to see the VPN exit IP. */
@@ -85,14 +87,21 @@ public final class ConfigBuilder {
         // the user's own list wins over every other rule; resolved locally so the site gets its nearest address
         if (!myDomains.isEmpty()) dnsRules.add(Json.obj("domain_suffix", myDomains, "server", "dns-direct"));
         dnsRules.add(Json.obj("rule_set", Json.arr("ru-inside"), "server", "dns-direct"));
-        if (opt.blockedViaVpn) dnsRules.add(Json.obj("rule_set", Json.arr("ru-blocked"), "server", "dns-remote"));
+        // Only switch encrypted DNS. Keep the existing ordering of explicit direct
+        // exclusions, blocked domains and local Russian sites in both modes.
+        if (opt.blockedViaVpn) {
+            dnsRules.add(Json.obj("rule_set", Json.arr("ru-blocked"), "clash_mode", BACKUP_MODE, "server", "dns-backup"));
+            dnsRules.add(Json.obj("rule_set", Json.arr("ru-blocked"), "server", "dns-remote"));
+        }
         if (opt.ruDirect) {
             dnsRules.add(Json.obj("domain_suffix", ruSuffix, "server", "dns-direct"));
             dnsRules.add(Json.obj("rule_set", Json.arr("geosite-ru"), "server", "dns-direct"));
         }
+        dnsRules.add(Json.obj("clash_mode", BACKUP_MODE, "server", "dns-backup"));
         Map<String, Object> dns = Json.obj(
                 "servers", Json.arr(
                         Json.obj("type", "udp", "tag", "dns-direct", "server", "77.88.8.8"),
+                        Json.obj("type", "https", "tag", "dns-backup", "server", "cloudflare-dns.com", "detour", SELECTOR),
                         Json.obj("type", "https", "tag", "dns-remote", "server", "1.1.1.1", "detour", SELECTOR)),
                 "rules", dnsRules,
                 "final", "dns-remote",
@@ -128,9 +137,9 @@ public final class ConfigBuilder {
 
         Map<String, Object> tun = Json.obj("type", "tun", "tag", "tun-in",
                 "address", Json.arr("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
-                "mtu", 9000,
+                "mtu", TUN_MTU,
                 "auto_route", true,
-                "stack", "mixed");
+                "stack", "gvisor");
 
         Map<String, Object> root = Json.obj(
                 "log", Json.obj("level", opt.logLevel, "timestamp", true),

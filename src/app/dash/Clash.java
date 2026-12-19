@@ -79,6 +79,28 @@ public final class Clash {
         }
     }
 
+    // A server ping resolves the destination at the proxy. This goes through
+    // sing-box's DNS router, just like DNS from a VPN application.
+    boolean resolves() {
+        try {
+            JSONObject r = new JSONObject(call("GET", "/dns/query?name=www.gstatic.com&type=A", null, 4500));
+            JSONArray answers = r.optJSONArray("Answer");
+            if (r.optInt("Status", -1) != 0 || answers == null) return false;
+            for (int i = 0; i < answers.length(); i++) {
+                if (answers.getJSONObject(i).optInt("type", 0) == 1) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    void dnsMode(String mode) throws Exception {
+        call("PATCH", "/configs", new JSONObject().put("mode", mode).toString(), 2500);
+        if (!mode.equals(new JSONObject(call("GET", "/configs", null, 2500)).optString("mode"))) {
+            throw new java.io.IOException("DNS mode unchanged");
+        }
+    }
+
     public void select(String selector, String name) throws Exception {
         call("PUT", "/proxies/" + enc(selector), new JSONObject().put("name", name).toString(), 4000);
     }
