@@ -23,9 +23,10 @@ public final class Updater {
     // the same file from api.github.com, for providers that block raw.githubusercontent.com
     static final String VERSION_API = "https://api.github.com/repos/Callzik/DashVPN/contents/version.json";
     static final String ACTION_STATUS = "app.dash.INSTALL_STATUS";
-    private static final long CHECK_EVERY = 3 * 3600_000L;
+    static volatile boolean beta = true;
+    static volatile boolean checked;
 
-    // state for the main screen
+    // state for Settings → Update
     static volatile String newVersion = "";
     static volatile String apkUrl = "";
     static volatile String apkSha = ""; // lowercase hex SHA-256 from version.json, empty if not published
@@ -34,7 +35,7 @@ public final class Updater {
     static volatile String checkError = ""; // last check failed, shown on the update page
     static volatile boolean checking;
     static volatile long installAt; // when the APK went to the installer
-    static volatile Intent confirm; // system "install?" screen waiting for the main screen to open it
+    static volatile Intent confirm; // system "install?" screen waiting for the settings page to open it
 
     private Updater() {}
 
@@ -46,37 +47,30 @@ public final class Updater {
         }
     }
 
-    /** Background check, at most every few hours unless forced. */
-    static void check(final Context ctx, boolean force) {
+    /** Only an explicit tap in Settings may check either channel. */
+    static synchronized void check(final Context ctx, final boolean wantBeta) {
+        if (checking || progress >= 0) return;
         final Context c = ctx.getApplicationContext();
-        final android.content.SharedPreferences sp = c.getSharedPreferences("main", Context.MODE_PRIVATE);
-        // show what was found earlier right away
-        if (newVersion.isEmpty() && sp.getInt("upd_code", 0) > currentCode(c)) {
-            newVersion = sp.getString("upd_ver", "");
-            apkUrl = sp.getString("upd_url", "");
-            apkSha = sp.getString("upd_sha", "");
-        }
-        if (checking) return;
-        if (!force && System.currentTimeMillis() - sp.getLong("upd_checked", 0) < CHECK_EVERY) return;
         checking = true;
+        beta = wantBeta;
+        checked = false;
+        newVersion = apkUrl = apkSha = error = checkError = "";
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    checkError = "";
-                    JSONObject a = new JSONObject(manifest()).getJSONObject("android");
-                    int code = a.getInt("code");
+                    JSONObject root = new JSONObject(manifest(wantBeta));
+                    String channel = root.optString("channel", "stable");
+                    JSONObject a = root.getJSONObject("android");
                     String ver = a.getString("version"), url = a.getString("url");
-                    String sha = a.optString("sha256", "").trim().toLowerCase(java.util.Locale.ROOT);
-                    sp.edit().putLong("upd_checked", System.currentTimeMillis())
-                            .putInt("upd_code", code).putString("upd_ver", ver).putString("upd_url", url)
-                            .putString("upd_sha", sha).apply();
-                    if (code > currentCode(c)) {
-                        newVersion = ver;
+                    String sha = a.getString("sha256").trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!UpdateChannel.valid(wantBeta, channel, ver, url, sha))
+                        throw new java.io.IOException("Неверный манифест");
+                    if (a.getInt("code") > currentCode(c)) {
                         apkUrl = url;
                         apkSha = sha;
-                    } else {
-                        newVersion = "";
+                        newVersion = ver;
                     }
+                    checked = true;
                 } catch (Exception e) {
                     checkError = "Не удалось проверить обновления";
                     AppState.log("Проверка обновлений: " + e.getMessage());
@@ -100,16 +94,18 @@ public final class Updater {
         return vpn == null ? new String[] {null} : new String[] {vpn, null};
     }
 
-    private static String manifest() throws Exception {
+    private static String manifest(boolean wantBeta) throws Exception {
+        String raw = wantBeta ? "https://raw.githubusercontent.com/Callzik/DashVPN/beta/beta.json" : VERSION_URL;
+        String api = wantBeta ? "https://api.github.com/repos/Callzik/DashVPN/contents/beta.json?ref=beta" : VERSION_API;
         Exception last = null;
         for (String login : routes()) {
             try {
-                return Fetch.text(VERSION_URL, "*/*", ConfigBuilder.PROBE_PORT, login);
+                return Fetch.text(raw, "*/*", ConfigBuilder.PROBE_PORT, login);
             } catch (Exception e) {
                 last = e;
             }
             try {
-                return Fetch.text(VERSION_API, "application/vnd.github.raw", ConfigBuilder.PROBE_PORT, login);
+                return Fetch.text(api, "application/vnd.github.raw", ConfigBuilder.PROBE_PORT, login);
             } catch (Exception e) {
                 last = e;
             }
@@ -120,7 +116,7 @@ public final class Updater {
     /** Called from the "Обновить" button. */
     static void start(final Activity act) {
         if (progress == 101) { retryInstall(act); return; }
-        if (progress >= 0 || apkUrl.isEmpty()) return;
+        if (checking || progress >= 0 || apkUrl.isEmpty() || apkSha.isEmpty()) return;
         if (!act.getPackageManager().canRequestPackageInstalls()) {
             Toast.makeText(act, "Разрешите Dash устанавливать обновления и нажмите «Обновить» ещё раз", Toast.LENGTH_LONG).show();
             act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.getPackageName())));
@@ -146,7 +142,7 @@ public final class Updater {
                         }
                     }
                     if (last != null) throw last;
-                    if (!sha.isEmpty() && !sha.equals(sha256(f))) {
+                    if (!sha.equals(sha256(f))) {
                         f.delete();
                         error = "Файл обновления повреждён";
                         AppState.log("Обновление: SHA-256 не совпал");
@@ -221,7 +217,7 @@ public final class Updater {
         }, "update-install").start();
     }
 
-    /** Called by the visible main screen: opens the installer's confirm screen if one is waiting. */
+    /** Called by the visible settings page: opens the installer's confirm screen if one is waiting. */
     static void showConfirm(Activity act) {
         Intent i = confirm;
         if (i == null) return;
@@ -267,7 +263,7 @@ public final class Updater {
                 ask.setFlags((ask.getFlags() & ~(Intent.FLAG_GRANT_READ_URI_PERMISSION
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                         | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)) | Intent.FLAG_ACTIVITY_NEW_TASK);
-                confirm = ask; // the main screen opens it on its next tick (or on return to Dash)
+                confirm = ask; // the settings page opens it on its next tick (or on return to Dash)
                 installAt = System.currentTimeMillis();
             }
             return;

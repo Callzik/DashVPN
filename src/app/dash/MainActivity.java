@@ -46,8 +46,6 @@ public class MainActivity extends Activity {
     private FrameLayout srvFlag;
     private LinearLayout srvPing;
     private String srvKey = "";
-    private LinearLayout updCard;
-    private TextView updText, updBtn;
     private EditText subInput;
     private TextView subError;
 
@@ -134,7 +132,6 @@ public class MainActivity extends Activity {
         handler.post(ticker);
         if (grid != null) rebuildTiles();
         showScreen();
-        Updater.check(this, false);
         SubReminder.check(this, prefs);
     }
 
@@ -213,22 +210,6 @@ public class MainActivity extends Activity {
         banner.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10));
         banner.setVisibility(View.GONE);
         col.addView(banner, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0));
-
-        // update available
-        updCard = Ui.row(c);
-        updCard.setBackground(Ui.round(c, Ui.ACCENT_TINT, 16, 0));
-        updCard.setPadding(Ui.dp(c, 16), Ui.dp(c, 10), Ui.dp(c, 10), Ui.dp(c, 10));
-        updText = Ui.text(c, "", 14, 0xFFD9D3FF, false);
-        updCard.addView(updText, Ui.weight());
-        updBtn = Ui.text(c, "Обновить", 14, Ui.ACCENT_INK, true);
-        updBtn.setBackground(Ui.round(c, Ui.ACCENT, 12, 0));
-        updBtn.setPadding(Ui.dp(c, 14), Ui.dp(c, 8), Ui.dp(c, 14), Ui.dp(c, 8));
-        updBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { Updater.start(MainActivity.this); }
-        });
-        updCard.addView(updBtn);
-        updCard.setVisibility(View.GONE);
-        col.addView(updCard, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 10));
 
         // tiles: built from the user's layout (Settings → Главный экран)
         // edit bar: shown while tiles are being arranged
@@ -566,20 +547,6 @@ public class MainActivity extends Activity {
             boolean ok = AppState.bannerTone == 1;
             banner.setBackground(Ui.round(this, ok ? Ui.ACCENT_TINT : Ui.WARN_TINT, 14, 0));
             banner.setTextColor(ok ? 0xFFD9D3FF : Ui.WARN_FG);
-        }
-
-        // update card
-        boolean upd = !Updater.newVersion.isEmpty();
-        updCard.setVisibility(upd ? View.VISIBLE : View.GONE);
-        if (upd) {
-            int pr = Updater.progress;
-            updText.setText(pr == 101 ? "Установка " + Updater.newVersion + "…"
-                    : pr >= 0 ? "Загрузка " + Updater.newVersion + " · " + pr + "%"
-                    : !Updater.error.isEmpty() ? Updater.error : "Доступна версия " + Updater.newVersion);
-            if (pr == 101) Updater.showConfirm(this);
-            boolean stuck = Updater.stuck();
-            updBtn.setVisibility(pr >= 0 && !stuck ? View.GONE : View.VISIBLE);
-            updBtn.setText(stuck ? "Установить" : Updater.error.isEmpty() ? "Обновить" : "Ещё раз");
         }
 
         boolean on = s == AppState.ON;

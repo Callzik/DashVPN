@@ -179,12 +179,11 @@ public final class Prefs {
         }
         return out;
     }
-    public void serverRole(String name, String role) {
-        java.util.Map<String, String> m = serverRoles();
-        if (role.isEmpty()) m.remove(name); else m.put(name, role);
+    public void serverSelection(java.util.Map<String, String> m, java.util.Set<String> off, String pin) {
         java.util.Set<String> set = new java.util.HashSet<>();
         for (java.util.Map.Entry<String, String> e : m.entrySet()) set.add(e.getKey() + "\t" + e.getValue());
-        p.edit().putStringSet("server_roles", set).apply();
+        p.edit().putStringSet("server_roles", set).putStringSet("off_servers", new java.util.HashSet<>(off))
+                .putString("pinned", pin).apply();
     }
 
     /** Name of the server chosen by hand, empty = automatic. */

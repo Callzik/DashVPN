@@ -150,3 +150,28 @@ jobs:
           name: ${{ env.ZIP_NAME }}
           path: out/${{ env.ZIP_NAME }}.zip
           if-no-files-found: error
+
+  android-beta:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/beta-android' && startsWith(github.event.head_commit.message, 'Publish Android beta ')
+    needs: android
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: Dash-*-beta.*
+          path: dist
+          merge-multiple: true
+      - name: Load pinned versions
+        run: grep '^GO_VERSION=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Publish Android beta and update its signed manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DASH_KS_PASS: ${{ secrets.DASH_KS_PASS }}
+        run: scripts/publish-android-beta.sh

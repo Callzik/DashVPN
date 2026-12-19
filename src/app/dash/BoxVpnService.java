@@ -1101,12 +1101,18 @@ public class BoxVpnService extends VpnService {
         }
         AppState.ping = -1;
         AppState.changed();
-        if (deadCount < 2 && ++deadCount == 2) {
-            AppState.banner("Выбранный сервер не отвечает", 2);
+        if (++deadCount < 2) return;
+        String pin = prefs.pinned();
+        Server current = byTag.get(tag);
+        if (current != null && current.inProfile(pin) && selectProfile(pin, tag)) {
+            clash.closeAll();
+            refreshStatus();
+            return;
         }
+        if (deadCount == 2) AppState.banner("Выбранный сервер не отвечает", 2);
     }
 
-    /** Selects a server by name; false when there is no such server. */
+    /** Selects a single server by name or a subscription profile by its scoped key. */
     private boolean applyPin(String name) throws Exception {
         for (Server s : servers) {
             if (s.group != Server.EXCLUDED && s.name.equals(name)) {
@@ -1116,7 +1122,31 @@ public class BoxVpnService extends VpnService {
                 return true;
             }
         }
-        return false;
+        return selectProfile(name, null);
+    }
+
+    // Always stay within the selected profile, even if none of its members answers.
+    private boolean selectProfile(String pin, String failed) throws Exception {
+        final Clash c = clash;
+        List<String> tags = new ArrayList<>();
+        for (Server s : servers) {
+            if (s.inProfile(pin) && !s.tag.equals(failed)) tags.add(s.tag);
+        }
+        if (tags.isEmpty()) return false;
+        final Map<String, Integer> delays = new ConcurrentHashMap<>();
+        c.testTags(tags, 4000, new Clash.Listener() {
+            @Override public void onResult(String tag, int delay) {
+                delays.put(tag, delay);
+            }
+        });
+        if (!running || clash != c || !pin.equals(prefs.pinned())) return failed == null;
+        AppState.pings.putAll(delays);
+        String tag = ServerSelection.bestMember(tags, delays, failed == null);
+        if (tag == null) return false;
+        c.select(ConfigBuilder.SELECTOR, tag);
+        deadCount = 0;
+        AppState.log("Выбран сервер профиля: " + nameOf(tag));
+        return true;
     }
 
     /** name = "" returns to automatic choice. Called from the servers screen. */
@@ -1167,11 +1197,18 @@ public class BoxVpnService extends VpnService {
                     if (!running || AppState.vpn != AppState.ON || AppState.switching) return;
                     String pt = pinnedTag();
                     Server ps = pt == null ? null : byTag.get(pt);
-                    String group = ps == null ? activeGroup
+                    String pin = prefs.pinned();
+                    boolean profile = ps != null && ps.inProfile(pin);
+                    String group = profile && pin.equals(ps.profilePin(true)) ? ConfigBuilder.GROUP_LTE
+                            : ps == null ? activeGroup
                             : ps.group == Server.LTE ? ConfigBuilder.GROUP_LTE : ConfigBuilder.GROUP_REGULAR;
                     String cur = pt != null ? pt : autoTag != null ? autoTag : clash.now(group);
                     final Map<String, Integer> d = clash.delays();
-                    List<String> members = clash.members(group);
+                    List<String> members = new ArrayList<>();
+                    for (String t : clash.members(group)) {
+                        Server candidate = byTag.get(t);
+                        if (!profile || (candidate != null && candidate.inProfile(pin))) members.add(t);
+                    }
                     List<String> order = new ArrayList<>();
                     for (String t : members) if (d.containsKey(t) && d.get(t) > 0) order.add(t);
                     java.util.Collections.sort(order, new java.util.Comparator<String>() {
@@ -1185,7 +1222,11 @@ public class BoxVpnService extends VpnService {
                     String next = order.get((order.indexOf(cur) + 1) % order.size());
                     if (next.equals(cur)) return;
                     Server s = byTag.get(next);
-                    if (ps != null && s != null) {
+                    if (profile) {
+                        if (!pin.equals(prefs.pinned())) return;
+                        clash.select(ConfigBuilder.SELECTOR, next);
+                        deadCount = 0;
+                    } else if (ps != null && s != null) {
                         prefs.pinned(s.name);
                         applyPin(s.name);
                     } else {

@@ -28,7 +28,7 @@ public class SettingsActivity extends Activity {
     private EditText siteInput;
     private List<String> sites;
     private boolean sitesChanged;
-    private TextView updStatus, updBtn;
+    private TextView updStatus, updBtn, otherChannel;
     private final android.os.Handler updHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable updTicker = new Runnable() {
         @Override public void run() {
@@ -54,7 +54,7 @@ public class SettingsActivity extends Activity {
             "точка доступа хотспот hotspot прокси socks http пароль логин раздать",
             "плашки порядок оформление вид главный",
             "список серверов обычные lte не участвуют заглушка",
-            "версия обновить установить загрузка apk",
+            "версия бета beta обновить установить загрузка apk",
             "лог журнал ошибки диагностика скопировать поддержка",
             "уведомление остров живые уведомления live update строка состояния samsung самсунг",
             "замок kill switch блокировать запретить закрыть приложения без vpn бан аккаунт утечка",
@@ -676,20 +676,30 @@ public class SettingsActivity extends Activity {
     private void pageUpdate(Context c, LinearLayout col) {
         LinearLayout updCard = Ui.card(c);
         updStatus = Ui.text(c, "", 13, Ui.MUTED, false);
+        updCard.addView(Ui.text(c, "Dash " + verName(), 16, Ui.FG, true));
         updCard.addView(updStatus);
         updBtn = Ui.button(c, "Проверить обновление", false);
         updBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (Updater.progress >= 0) return;
+                if (Updater.stuck()) { Updater.start(SettingsActivity.this); return; }
+                if (Updater.progress >= 0 || Updater.checking) return;
                 if (!Updater.newVersion.isEmpty()) {
                     Updater.start(SettingsActivity.this);
                 } else {
                     Toast.makeText(SettingsActivity.this, "Проверка обновлений…", Toast.LENGTH_SHORT).show();
-                    Updater.check(SettingsActivity.this, true);
+                    Updater.check(SettingsActivity.this, Updater.beta);
                 }
             }
         });
         updCard.addView(updBtn, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        otherChannel = Ui.button(c, "", false);
+        otherChannel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Updater.check(SettingsActivity.this, !Updater.beta);
+                renderUpdate();
+            }
+        });
+        updCard.addView(otherChannel, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
         col.addView(updCard, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
     }
 
@@ -744,18 +754,22 @@ public class SettingsActivity extends Activity {
     }
 
     private void renderUpdate() {
-        if (updStatus == null) return;
+        if (page != P_UPDATE || updStatus == null) return;
         int pr = Updater.progress;
+        if (pr == 101) Updater.showConfirm(this);
+        String channel = Updater.beta ? "Бета" : "Стабильная версия";
         if (pr == 101) updStatus.setText("Установка " + Updater.newVersion + "…");
         else if (pr >= 0) updStatus.setText("Загрузка " + Updater.newVersion + " · " + pr + "%");
-        else if (!Updater.error.isEmpty()) updStatus.setText(Updater.error);
-        else if (!Updater.newVersion.isEmpty()) updStatus.setText("Доступна версия " + Updater.newVersion);
         else if (Updater.checking) updStatus.setText("Проверка обновлений…");
-        else if (!Updater.checkError.isEmpty()) updStatus.setText(Updater.checkError + ". Версия " + verName());
-        else updStatus.setText("У вас последняя версия " + verName());
-        updBtn.setEnabled(pr < 0 && !Updater.checking);
-        updBtn.setText(pr >= 0 ? "Проверить обновление"
-                : !Updater.newVersion.isEmpty() ? "Установить " + Updater.newVersion : "Проверить обновление");
+        else if (!Updater.error.isEmpty()) updStatus.setText(Updater.error);
+        else if (!Updater.checkError.isEmpty()) updStatus.setText(Updater.checkError);
+        else if (!Updater.newVersion.isEmpty()) updStatus.setText("Доступна версия " + Updater.newVersion);
+        else updStatus.setText(Updater.checked ? channel + " · Нет новых версий" : "Обновления проверяются вручную");
+        updBtn.setEnabled((pr < 0 && !Updater.checking) || Updater.stuck());
+        updBtn.setText(pr == 101 ? "Установить" : pr >= 0 ? "Загрузка…" : !Updater.newVersion.isEmpty()
+                ? "Установить " + Updater.newVersion : Updater.beta ? "Проверить бета-версию" : "Проверить стабильную версию");
+        otherChannel.setEnabled(pr < 0 && !Updater.checking);
+        otherChannel.setText(Updater.beta ? "Проверить стабильную версию" : "Проверить бета-версию");
     }
 
     private String verName() {

@@ -79,12 +79,14 @@ public final class SubParser {
 
     /* ---------- grouping ---------- */
 
+    private static final Pattern BS = Pattern.compile("(^|[^\\p{L}])бс([^\\p{L}]|$)");
+
     static void classify(Server s) {
         String n = s.rawName.toLowerCase(Locale.ROOT);
         if (n.contains("авто") || n.contains("auto")) {
             s.group = Server.EXCLUDED;
             s.excludeReason = "Автовыбор провайдера, дублирует наш";
-        } else if (n.contains("lte") || n.contains("белые списки") || n.contains("белый список") || n.contains("белый интернет") || n.contains("whitelist") || n.contains("white internet")) {
+        } else if (BS.matcher(n).find() || n.contains("lte") || n.contains("белые списки") || n.contains("белый список") || n.contains("белый интернет") || n.contains("whitelist") || n.contains("white internet")) {
             // checked before Russia: "Russia 52 → [Белые списки]" or "🇷🇺 Белый интернет #1" is a white-list bypass server, not a Russian exit
             s.group = Server.LTE;
         } else if (s.rawName.contains("🇷🇺") || n.contains("россия") || n.contains("russia")) {
