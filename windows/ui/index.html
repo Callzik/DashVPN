@@ -30,7 +30,7 @@ h1{font-size:21px;font-weight:700;flex:1}
 
 /* hero */
 .hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:330px}
-.power{position:relative;width:250px;height:250px}
+.power{position:relative;width:250px;height:250px;cursor:pointer}
 .power canvas{position:absolute;inset:0;width:250px;height:250px;pointer-events:none}
 .power .btn{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;background:var(--surface);border:1.5px solid var(--line2);display:grid;place-items:center;transition:background .3s,border-color .3s,box-shadow .3s}
 .power svg.icon{width:50px;height:50px;stroke:var(--muted);transition:stroke .3s}
@@ -47,7 +47,7 @@ h1{font-size:21px;font-weight:700;flex:1}
 #nebula.on{opacity:1}
 .st-waiting .btn{background:var(--warn-tint);border-color:rgba(242,181,68,.6)}
 .st-waiting svg.icon{stroke:var(--warn)}
-.power .btn:hover{filter:brightness(1.08)}
+.power:hover .btn{filter:brightness(1.08)}
 .brand{display:flex;align-items:center;gap:10px;flex:1}
 .word{font-size:22px;font-weight:700;letter-spacing:-.4px}
 .ibtn{width:40px;height:40px;border-radius:13px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center}
@@ -106,6 +106,8 @@ h1{font-size:21px;font-weight:700;flex:1}
 pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#2A2737;color:var(--fg);padding:9px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
+.upd{display:flex;align-items:center;gap:10px;background:var(--accent-tint);color:#D9D3FF;border-radius:16px;padding:10px 10px 10px 16px;margin-bottom:10px;font-size:14px}
+.ubtn{background:var(--accent);color:var(--accent-ink);border-radius:12px;padding:7px 14px;font-weight:700;font-size:14px}
 .chk{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:none;font-size:14px;font-weight:700;color:var(--accent-ink)}
 .chk.on{background:var(--accent);border-color:var(--accent)}
 .menu{position:fixed;background:var(--surface2);border:1px solid var(--line2);border-radius:12px;padding:4px;display:none;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.4)}
@@ -120,14 +122,6 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
 .srow .mic{width:36px;height:36px;border-radius:11px}.srow .mic svg{width:20px;height:20px}
 .mrow.srow+.mrow.srow::before{left:64px}
 .srow.off{opacity:.4}
-.batchbar{display:flex;align-items:center;justify-content:space-between;margin:8px 0 0 6px;font-size:13px;font-weight:600;color:var(--muted)}
-.batch{background:transparent;color:var(--muted);padding:0;width:38px;height:40px;border-radius:12px;flex:none;font-size:20px;cursor:pointer}
-.batch:hover{color:var(--fg);background:var(--surface2)}
-.mrow.srow:has(.batch){gap:7px;padding-right:4px}
-.srow .fold{background:transparent;color:var(--muted);border:0;cursor:pointer;width:40px;height:40px;flex:none;border-radius:12px;padding:0;font-size:18px}
-.srow .fold:hover{background:var(--surface2);color:var(--fg)}
-.srow.member{padding-left:32px}
-.srow .wrap{overflow-wrap:anywhere;line-height:1.25}
 .srow .b{font-weight:500}.srow.sel .b{font-weight:700}
 .live{width:7px;height:7px;border-radius:4px;background:var(--accent);flex:none;box-shadow:0 0 0 3px rgba(139,124,255,.2)}
 .ping{display:inline-flex;align-items:center;gap:6px;line-height:1;font-weight:600;font-size:13px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -190,16 +184,16 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
     <button class="ibtn" onclick="show('settings')" title="Настройки"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
   <div class="hero">
-    <div class="power st-off" id="power">
+    <div class="power st-off" id="power" onclick="api('/api/toggle').then(poll)" title="Подключить / отключить">
       <canvas id="orbit" width="500" height="500"></canvas>
-      <button class="btn" onclick="api('/api/toggle').then(poll)" aria-label="Подключить или отключить VPN"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M17.7 6.6a8 8 0 1 1-11.4 0"/></svg></button>
+      <div class="btn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M17.7 6.6a8 8 0 1 1-11.4 0"/></svg></div>
     </div>
     <div class="title" id="title">Отключено</div>
     <div class="subtitle" id="subtitle"></div>
     <div class="err" id="err"></div>
   </div>
   <div id="bannerbox"></div>
-
+  <div class="upd" id="upd" style="display:none"><span class="grow" id="updtext"></span><button class="ubtn" id="updbtn" onclick="api('/api/update/install').then(poll)">Обновить</button></div>
   <div class="card scard clickable row" onclick="show('servers')">
     <div class="flag" id="srvflag"></div>
     <div class="grow"><div class="b ell" id="srvname" style="font-size:16px">Авто</div><div class="m ell" id="srvsub"></div></div>
@@ -265,17 +259,13 @@ pre.log{font-family:Consolas,monospace;font-size:12px;color:var(--muted);white-s
         <div class="row"><div class="grow"><div class="b">Российские сайты напрямую</div></div><div class="switch" id="sw-ru" onclick="setOpt('ruDirect',this)"></div></div>
         <div class="sep"></div>
         <div class="row"><div class="grow"><div class="b">Заблокированное в РФ — через VPN</div></div><div class="switch" id="sw-bl" onclick="setOpt('blockedVpn',this)"></div></div>
-        <div class="sep"></div>
-        <div class="row"><div class="grow"><div class="b">Блокировать рекламу и трекеры</div><div class="m">Локальный DNS-фильтр. Сайты без VPN исключены.</div></div><div class="switch" id="sw-dns" onclick="setOpt('dnsFilter',this)"></div></div>
       </div>
     </div>
 
     <div class="page" data-page="update">
       <div class="card">
-        <div class="row"><div class="grow"><div class="b" id="ver3">Dash</div><div class="m" id="updstate">Обновления проверяются вручную</div></div>
-        </div>
-        <div class="row"><button class="secondary grow" id="updbtn2" onclick="updAction()">Проверить стабильную версию</button></div>
-        <div class="row"><button class="secondary grow" id="otherChannel" onclick="checkUpd(!UPD.beta)">Проверить бета-версию</button></div>
+        <div class="row"><div class="grow"><div class="b" id="ver3">Dash</div><div class="m" id="updstate">Обновления проверяются сами</div></div>
+          <button class="secondary" id="updbtn2" onclick="updAction()">Проверить</button></div>
       </div>
           </div>
 
@@ -358,12 +348,15 @@ function rate(b){b=b||0;return b<1024?b+' Б/с':b<1048576?Math.round(b/1024)+' 
 function pc(p){return p<300?'good':p<400?'mid':'bad'}
 
 async function poll(){
-  if(document.hidden)return;
-  let R;try{R=await api(view==='main'?'/api/state?traffic=1':'/api/state')}catch(e){return}
+  let R;try{R=await api('/api/state')}catch(e){return}
   S=R.s;const U=R.update||{};
   showNews(R.news);
+  const ub=$('upd');ub.style.display=U.version?'':'none';
+  if(U.version){$('updtext').textContent=U.progress===101?'Установка '+U.version+'…':U.progress>=0?'Загрузка '+U.version+' · '+U.progress+'%':U.error||('Доступна версия '+U.version);
+    $('updbtn').style.display=U.progress>=0?'none':'';$('updbtn').textContent=U.error?'Ещё раз':'Обновить'}
   $('ver2').textContent='версия '+S.version;$('ver3').textContent='Dash '+S.version;
-  renderUpdate(U);
+  UPD=U;$('updstate').textContent=U.version?(U.progress===101?'Установка…':U.progress>=0?'Загрузка · '+U.progress+'%':U.error||'Доступна версия '+U.version):'Установлена последняя версия';
+  $('updbtn2').textContent=U.version&&U.progress<0?'Обновить':'Проверить';$('updbtn2').style.opacity=U.progress>=0?.5:1;
   if(!S.hasSubs && view!=='onb'){show('onb');return}
   if(S.hasSubs && view==='onb'){show('main')}
   const st=S.state;
@@ -405,39 +398,13 @@ function pingPill(p){
   const l=p<150?3:p<400?2:1;return `<span class="ping p${4-pq(p)}"><span class="bars l${l}"><i></i><i></i><i></i></span>${p}</span>`}
 const AUTO_IC='<svg viewBox="0 0 24 24" fill="none" stroke="#8B7CFF" stroke-width="1.8" stroke-linejoin="round"><path d="M13 2.5 5 13.5h6.5l-1 8 8.5-11h-6.5z"/></svg>';
 const TICK='<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-const openProfiles=new Set();
-function batchButton(batches,items,title){
-  const i=batches.push(items)-1;
-  return `<button class="batch" data-batch="${i}" aria-label="Управление группой ${esc(title)}, серверов ${items.length}" title="Изменить группу">⋯</button>`;
-}
-function profileRows(items,pinned,section,search,batches){
-  const groups=new Map();
-  for(const s of items){
-    const id=search||!s.profileId?s:(section==='LTE'?'@lte:':'@profile:')+s.profileId;
-    if(!groups.has(id))groups.set(id,[]);
-    groups.get(id).push(s);
-  }
-  let html='';
-  for(const [id,members] of groups){
-    if(typeof id!=='string'){html+=srow(members[0],pinned);continue}
-    const key=(members[0].off?'off:':'')+id,open=openProfiles.has(key);
-    const first=members.reduce((a,b)=>b.ping>0&&(a.ping<=0||b.ping<a.ping)?b:a);
-    const selected=!first.off&&(pinned===id||(!open&&members.some(s=>s.name===pinned)));
-    const active=!pinned&&S.state==='on'&&members.some(s=>s.name===S.server);
-    html+=srow({...first,name:id},pinned,{key,open,selected,active,count:members.length,button:batchButton(batches,members,first.profile)});
-    if(open)for(const s of members)html+=srow(s,pinned,null,pinned===id);
-  }
-  return html;
-}
-function srow(s,pinned,profile=null,profileActive=false){
-  const [flag,title]=splitFlag(profile?s.profile:s.name);
-  const sel=profile?profile.selected:pinned===s.name,now=profile?profile.active:(!pinned||profileActive)&&S.state==='on'&&S.server===s.name;
+function srow(s,pinned){
+  const [flag,title]=splitFlag(s.name);
+  const sel=pinned===s.name,now=!pinned&&S.state==='on'&&S.server===s.name;
   const tile=flag?`<div class="flag">${flag}</div>`:`<div class="flag txt">${esc((title.trim()[0]||'?').toUpperCase())}</div>`;
   const tip=[s.xhttp?'xhttp':'',s.sub].filter(Boolean).join(' · ');
-  const detail=profile?`<div class="sub ell">${s.off?'Отключено':'Авто'} · ${profile.count}${s.sub?' · '+esc(s.sub):''}</div>`:'';
-  const arrow=profile?`<button class="fold" aria-expanded="${profile.open}" aria-label="${profile.open?'Свернуть':'Раскрыть'} ${esc(title)}" data-key="${esc(profile.key)}">${profile.open?'⌃':'⌄'}</button>`:'';
-  return `<div class="mrow srow${sel?' sel':''}${s.off?' off':''}${!profile&&s.profileId?' member':''}" data-name="${esc(s.name)}" data-off="${s.off}" data-group="${s.group}"${tip?` title="${esc(tip)}"`:''}>${tile}
-    <div class="grow"><div class="b wrap">${esc(title)}</div>${detail}</div>${now?'<span class="live" title="Используется сейчас"></span>':''}${s.off?'':pingPill(s.ping)}${sel?TICK:''}${profile?profile.button:''}${arrow}</div>`}
+  return `<div class="mrow srow${sel?' sel':''}${s.off?' off':''}" data-name="${esc(s.name)}" data-off="${s.off}" data-group="${s.group}"${tip?` title="${esc(tip)}"`:''}>${tile}
+    <div class="grow b ell">${esc(title)}</div>${now?'<span class="live" title="Используется сейчас"></span>':''}${s.off?'':pingPill(s.ping)}${sel?TICK:''}</div>`}
 /* subscription orbit: arc = traffic spent, number = days left; amber when running out, red "!" when over, dotted when unlimited */
 const RING_COL={ok:'var(--accent)',low:'var(--warn)',over:'var(--bad)',unlimited:'var(--accent)'};
 function ringSvg(g){
@@ -454,57 +421,33 @@ async function loadServers(){
     <div class="grow b">Авто</div>${pinned?'':TICK}</div>`;
   $('srvsearchbox').style.display=list.length>8?'':'none';$('srvclear').style.display=srvQuery?'':'none';
   const q=srvQuery.trim().toLowerCase();
-  const hit=s=>!q||q.split(/\s+/).every(w=>(s.name+' '+s.sub+(s.xhttp?' xhttp':'')+(s.group!=='regular'?' lte бс':'')).toLowerCase().includes(w));
+  const hit=s=>!q||q.split(/\s+/).every(w=>(s.name+' '+s.sub+(s.xhttp?' xhttp':'')+(s.group==='lte'?' lte':'')).toLowerCase().includes(w));
   const shown=list.filter(hit);
   // a server set to "both" is listed in both groups
   const groups=[['',shown.filter(s=>!s.off&&s.group!=='lte')],['LTE',shown.filter(s=>!s.off&&s.group!=='regular')],['Отключены',shown.filter(s=>s.off)]];
   let h='';
-  const batches=[];
-  for(const [name,items] of groups)if(items.length){
-    const title=name==='LTE'?'БС · LTE':name||'Обычные';
-    h+=`<div class="batchbar">${title} · ${q?'найдено ':''}${items.length}${batchButton(batches,items,title)}</div><div class="mgroup">${profileRows(items,pinned,name,q,batches)}</div>`;
-  }
+  for(const [name,items] of groups)if(items.length)
+    h+=(name?`<div class="glabel">${name}</div>`:'<div style="height:12px"></div>')+`<div class="mgroup">${items.map(s=>srow(s,pinned)).join('')}</div>`;
   if(!shown.length)h=`<div class="m" style="text-align:center;padding-top:32px">${q?'Ничего не нашлось':'Серверов пока нет'}</div>`;
   const box=$('srvlist');const sc=box.parentNode;const top=sc.scrollTop;box.innerHTML=h;sc.scrollTop=top;
-  function menu(e,items){
-    e.preventDefault();e.stopPropagation();
-    const disabled=items[0].off, prefix=disabled?'Включить · ':'';
-    const action=key=>async()=>{
-      const confirmAll=key==='off'&&items.length===list.filter(s=>!s.off).length;
-      if(confirmAll&&!confirmBox('Отключить все серверы? VPN не сможет подключиться, пока вы не включите хотя бы один сервер.'))return;
-      const targets=items.map(({name,profileId})=>({name,profileId}));
-      await api('/api/server-edit',{targets,action:key,confirmAll});
-      if(view!=="servers"){if(S.state!=="off")await api("/api/apply");return}
-      offChanged=true;loadServers();
-    };
-    const role=(key,label)=>[prefix+label,action(key),items.every(s=>s.group===key)];
-    openMenu(e.clientX,e.clientY,[role('regular','Обычные'),role('lte','БС (белые списки)'),role('both','Обе группы'),null,
-      [(disabled?'Включить':'Отключить')+' · '+items.length,action(disabled?'on':'off')]]);
-  }
-  box.querySelectorAll('.batch').forEach(btn=>{btn.onclick=btn.oncontextmenu=e=>menu(e,batches[btn.dataset.batch])});
-  const byName=new Map(list.map(s=>[s.name,s]));
   box.querySelectorAll('.srow[data-name]').forEach(el=>{
     const name=el.dataset.name,off=el.dataset.off==='true';
-    const fold=el.querySelector('.fold');
-    if(fold){
-      fold.onclick=e=>{e.stopPropagation();const k=fold.dataset.key;if(!openProfiles.delete(k))openProfiles.add(k);loadServers()};
-      el.onclick=()=>off?fold.click():pin(name,el.querySelector('.b').textContent);
-      el.oncontextmenu=e=>menu(e,batches[el.querySelector('.batch').dataset.batch]);
-      return;
-    }
     el.onclick=()=>off?toast('Сервер отключён. Правый клик — включить'):pin(name);
-    el.oncontextmenu=e=>menu(e,[byName.get(name)]);
+    el.oncontextmenu=e=>{e.preventDefault();const g=el.dataset.group;
+      const role=r=>async()=>{await api('/api/role',{name,role:r});offChanged=true;loadServers()};
+      openMenu(e.clientX,e.clientY,[['Обычный',role('regular'),g==='regular'],['LTE',role('lte'),g==='lte'],['Оба',role('both'),g==='both'],null,
+        [off?'Включить':'Отключить',async()=>{await api('/api/off',{name,off:!off});offChanged=true;loadServers()}]])};
   });
 }
 function clearSrvSearch(){$('srvsearch').value='';srvQuery='';loadServers()}
-async function pin(name,label=name){await api('/api/pin',{name});toast(name?'Выбран: '+label:'Автовыбор');setTimeout(poll,600);loadServers()}
-function leaveServers(){show('main');if(offChanged&&S.state!=='off'){api('/api/apply').then(on=>toast(on?'Переподключение для применения':'Все серверы отключены'))}offChanged=false}
+async function pin(name){await api('/api/pin',{name});toast(name?'Выбран: '+name:'Автовыбор');setTimeout(poll,600);loadServers()}
+function leaveServers(){show('main');if(offChanged&&S.state!=='off'){api('/api/apply');toast('Переподключение для применения')}offChanged=false}
 // items: [label, fn, checked?]; null draws a separator
 function openMenu(x,y,items){const m=$('menu');m.innerHTML='';
   for(const it of items){if(!it){m.insertAdjacentHTML('beforeend','<div class="msep"></div>');continue}
     const b=document.createElement('button');b.innerHTML=`<span class="mck">${it[2]?'✓':''}</span>${esc(it[0])}`;
     b.onclick=e=>{e.stopPropagation();m.style.display='none';it[1]()};m.appendChild(b)}
-  m.style.display='block';m.style.left=Math.max(4,Math.min(x,innerWidth-m.offsetWidth-8))+'px';m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px'}
+  m.style.display='block';m.style.left=Math.min(x,innerWidth-200)+'px';m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px'}
 document.addEventListener('click',()=>$('menu').style.display='none');
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('.srow'))e.preventDefault()});
 
@@ -523,7 +466,6 @@ async function loadSettings(){
   $('subinfo').textContent=(upd?'Обновлены '+upd.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'Ещё не загружались');
   $('subinfo').style.whiteSpace='pre-line';
   $('sw-http').classList.toggle('on',!!r.allowHttpSubs);
-  $('sw-dns').classList.toggle('on',!!r.dnsFilter);
   $('sw-ru').classList.toggle('on',!!r.ruDirect);$('sw-bl').classList.toggle('on',!!r.blockedVpn);
   $('sw-as').classList.toggle('on',!!r.autoStart);$('sw-ar').classList.toggle('on',!!r.autorun);
   const ap=await api('/api/apps'),si=await api('/api/sites');
@@ -544,10 +486,10 @@ const IC={
 const PAGES={
   subs:{t:'Подписки',c:'#8B7CFF',k:'ссылка подписка ключ vless добавить удалить вставить обновить серверы'},
   start:{t:'Запуск',c:'#F2B544',k:'автозапуск windows вход трей подключаться при запуске автоподключение'},
-  route:{t:'Маршрутизация',c:'#5AA9FF',k:'российские сайты ру рф напрямую заблокированные обход маршруты dns днс реклама трекеры фильтр блокировка'},
+  route:{t:'Маршрутизация',c:'#5AA9FF',k:'российские сайты ру рф напрямую заблокированные обход маршруты'},
   apps:{t:'Приложения без VPN',c:'#FF9F6B',k:'исключения программы игры exe напрямую мимо vpn split'},
   sites:{t:'Сайты без VPN',c:'#6FC3FF',k:'сайты домены адреса исключения напрямую мимо vpn ссылка youtube ip'},
-  update:{t:'Обновление',c:'#6BD68A',k:'версия обновить установить загрузка подпись бета beta'},
+  update:{t:'Обновление',c:'#6BD68A',k:'версия обновить установить загрузка подпись'},
   log:{t:'Журнал',c:'#F0716B',k:'лог журнал ошибки диагностика скопировать поддержка'}};
 const GROUPS=[['Подключение',['start','route','apps','sites']],['О приложении',['update','log']]];
 let SET={},query='',page='',lastMenu='';
@@ -605,7 +547,7 @@ async function setAuto(el){const v=!el.classList.contains('on');await api('/api/
 async function setAutorun(el){if(el.dataset.busy)return;el.dataset.busy=1;const v=!el.classList.contains('on');el.classList.toggle('on',v);
   const r=await api('/api/autorun',{on:v});delete el.dataset.busy;el.classList.toggle('on',!!r.on);
   toast(r.ok?(r.on?'Dash будет запускаться вместе с Windows':'Автозапуск выключен'):r.error)}
-async function refreshSubs(){await api('/api/refresh');toast(S.state!=='off'?'Подписки обновляются':'Подписки обновятся при подключении')}
+async function refreshSubs(){await api('/api/refresh');toast(S.state!=='off'?'Подписки обновляются, переподключение':'Подписки обновятся при подключении')}
 function toggleLog(){const l=$('log'),on=l.style.display==='none';l.style.display=on?'':'none';$('logbtn').textContent=on?'Скрыть':'Показать';if(on)l.scrollTop=0}
 async function addSub(id,onb){
   const v=$(id).value.trim();
@@ -752,25 +694,11 @@ async function previewSites(){
 }
 async function pasteSites(){try{const t=await navigator.clipboard.readText();if(t&&t.trim()){$('siteinput').value=t.replace(/\s+/g,' ');await previewSites()}else toast('Буфер обмена пуст')}catch(e){$('siteinput').focus();toast('Нажмите Ctrl+V')}}
 async function leaveSites(){if(sitesChanged){await api('/api/sites/set',{list:SITES.map(s=>s.site)});if(S.state!=='off')toast('Переподключение для применения');}sitesChanged=false;show('settings')}
-let UPD={beta:false,progress:-1};
-function renderUpdate(u){
-  UPD=u;
-  const busy=u.checking||u.progress>=0;
-  const beta='Проверить бета-версию',stable='Проверить стабильную версию';
-  $('updstate').textContent=u.checking?'Проверка…':u.progress===101?'Установка…':u.progress>=0?'Загрузка · '+u.progress+'%':u.error||
-    (u.version?'Доступна версия '+u.version:u.checked?(u.beta?'Бета':'Стабильная версия')+' · Нет новых версий':'Обновления проверяются вручную');
-  $('updbtn2').textContent=u.version?'Установить '+u.version:u.beta?beta:stable;
-  $('otherChannel').textContent=u.beta?stable:beta;
-  $('updbtn2').disabled=$('otherChannel').disabled=busy;
-}
-async function updAction(){
-  if(UPD.checking||UPD.progress>=0)return;
-  if(UPD.version){await api('/api/update/install');poll()}else checkUpd(UPD.beta)
-}
-async function checkUpd(beta){renderUpdate(await api('/api/update/check',{beta}))}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+let UPD={};
+function updAction(){if(UPD.progress>=0)return;if(UPD.version)api('/api/update/install').then(poll);else checkUpd()}
+async function checkUpd(){toast('Проверка…');const r=await api('/api/update/check');toast(r.version?'Доступна версия '+r.version:'Установлена последняя версия');poll()}
 show('main');poll();setInterval(poll,1000);
-setInterval(()=>{if(!document.hidden&&view==='spage'&&page==='log')api('/api/log').then(r=>$('log').textContent=r.text||'Пока пусто')},3000);
+setInterval(()=>{if(view==='spage'&&page==='log')api('/api/log').then(r=>$('log').textContent=r.text||'Пока пусто')},3000);
 </script>
 </body>
 </html>

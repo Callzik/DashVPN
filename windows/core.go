@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,9 +32,6 @@ const (
 
 // Core runs the cores and does what the Android BoxVpnService does: subscriptions, auto choice, watchdog.
 type Core struct {
-	quality qualityHistory
-	subMu   sync.Mutex
-	hints   startHints
 	// Notify shows a system notification (the tray balloon on Windows); nil means none.
 	Notify func(title, text string)
 
@@ -65,9 +61,8 @@ type Core struct {
 
 	activeGroup     string
 	regularBlocked  bool
-	failedRegular   map[string]bool
-	recovery        recoveryPolicy
-	evaluationMu    sync.Mutex
+	lastRegularTry  time.Time
+	deadCount       int
 	lastFasterCheck time.Time
 	switching       bool
 
@@ -83,7 +78,6 @@ type Core struct {
 	loadFails   int
 	lastLoad    time.Time
 	lastLoadTag string
-	lastNetwork string
 
 	serverName, group  string
 	ping, alive, gsize int
@@ -98,12 +92,11 @@ type Core struct {
 	crashes            []time.Time
 
 	// traffic through the tunnel, bytes per second, for the main screen
-	traffic       trafficMeter
-	windowVisible func() bool
+	downRate, upRate int64
 }
 
 func NewCore(prefs *Prefs, dataDir, binDir, ruleDir string, log *Log) *Core {
-	return &Core{hints: readHints(dataDir), prefs: prefs, dataDir: dataDir, binDir: binDir, ruleDir: ruleDir, log: log,
+	return &Core{prefs: prefs, dataDir: dataDir, binDir: binDir, ruleDir: ruleDir, log: log,
 		state: StOff, pings: map[string]int{}, byTag: map[string]*Server{}}
 }
 
@@ -121,13 +114,6 @@ func (c *Core) setState(g int, st, phase string) bool {
 	defer c.mu.Unlock()
 	if c.gen != g || c.state == StOff {
 		return false
-	}
-	if st == StOn {
-		c.recovery.online(time.Now())
-		if c.pendingRetry != nil {
-			c.pendingRetry.Stop()
-			c.pendingRetry = nil
-		}
 	}
 	if st == StOn && c.state != StOn {
 		c.since = time.Now()
@@ -220,7 +206,6 @@ func (c *Core) Disconnect(reason string) {
 	}
 	if c.pendingRetry != nil {
 		c.pendingRetry.Stop()
-		c.pendingRetry = nil
 	}
 	c.state, c.phase = StOff, ""
 	c.switching, c.pinging, c.pingingC = false, false, false
@@ -282,7 +267,7 @@ func (c *Core) boot(g int) error {
 		return err
 	}
 	go c.loops(g)
-
+	go c.traffic(g)
 	c.mu.Lock()
 	waiting := c.gen == g && c.state == StWaiting
 	c.mu.Unlock()
@@ -327,10 +312,6 @@ var httpDirect = &http.Client{Timeout: 25 * time.Second, Transport: &http.Transp
 
 // fetch returns the body, the profile-title and the subscription-userinfo header.
 func (c *Core) fetch(u string) (string, string, string, error) {
-	return c.fetchWith(u, *httpDirect)
-}
-
-func (c *Core) fetchWith(u string, client http.Client) (string, string, string, error) {
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return "", "", "", err
@@ -345,12 +326,10 @@ func (c *Core) fetchWith(u string, client http.Client) (string, string, string, 
 	req.Header.Set("x-ver-os", osVersion())
 	req.Header.Set("x-device-model", deviceModel())
 	req.Header.Set("x-app-version", "Dash-Windows/"+Version)
+	client := *httpDirect
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if len(via) > 5 {
 			return errors.New("слишком много перенаправлений подписки")
-		}
-		if req.URL.Scheme == "https" && next.URL.Scheme != "https" {
-			return errors.New("требуется HTTPS")
 		}
 		return c.checkSubScheme(next.URL.Scheme)
 	}
@@ -363,18 +342,12 @@ func (c *Core) fetchWith(u string, client http.Client) (string, string, string, 
 		return "", "", "", err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-		return "", "", "", panelError(resp.StatusCode)
-	}
 	if resp.StatusCode != 200 {
 		return "", "", "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, (20<<20)+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
 	if err != nil {
 		return "", "", "", err
-	}
-	if len(b) > 20<<20 {
-		return "", "", "", errors.New("слишком большая подписка")
 	}
 	if strings.TrimSpace(string(b)) == "" {
 		return "", "", "", fmt.Errorf("пустой ответ")
@@ -419,7 +392,6 @@ func (c *Core) hwid() string {
 
 // loadSubs downloads all subscriptions at once; a failing one falls back to its saved copy.
 func (c *Core) loadSubs(urls []string) []SubEntry {
-	routes := c.subscriptionRoutes()
 	res := make([]*SubEntry, len(urls))
 	var wg sync.WaitGroup
 	for i, u := range urls {
@@ -430,27 +402,20 @@ func (c *Core) loadSubs(urls []string) []SubEntry {
 		wg.Add(1)
 		go func(i int, u string) {
 			defer wg.Done()
-			body, title, info, err := c.fetchRoutes(u, routes)
-			if !routes.valid(c) || (routes.core != nil && !slices.Equal(c.prefs.Get().Subs, urls)) {
-				return
-			}
-			cache := c.prefs.Cache(u)
-			var w []string
-			parsed := ParseSub(body, &w)
-			stale := len(parsed) == 0 || stubReason(parsed) != ""
-			keepMetadata := stale && cache != ""
-			if title != "" && !keepMetadata {
+			body, title, info, err := c.fetch(u)
+			if title != "" {
 				c.prefs.Update(func(d *PrefsData) { d.Names[u] = title })
 			}
 			c.prefs.Update(func(d *PrefsData) {
 				if d.Infos == nil {
 					d.Infos = map[string]string{}
 				}
-				if _, seen := d.Infos[u]; (err == nil && !keepMetadata) || !seen {
+				if _, seen := d.Infos[u]; err == nil || !seen {
 					d.Infos[u] = info // a failed try still counts, so connecting does not wait for it every time
 				}
 			})
 			name := c.prefs.SubLabel(u)
+			cache := c.prefs.Cache(u)
 			if err != nil {
 				msg := name + ": не удалось скачать (" + err.Error() + ")"
 				if cache != "" {
@@ -460,16 +425,17 @@ func (c *Core) loadSubs(urls []string) []SubEntry {
 				c.log.Add(msg)
 				return
 			}
-			if stale {
+			var w []string
+			if stubReason(ParseSub(body, &w)) != "" {
 				if cache != "" {
-					c.log.Add(name + ": нет доступных серверов, используется сохранённая копия")
+					c.log.Add(name + ": вместо серверов заглушка, используется сохранённая копия")
 					body = cache
 				}
 			} else {
 				c.prefs.SetCache(u, body)
 				c.log.Add(name + ": подписка загружена")
 			}
-			res[i] = &SubEntry{URL: u, Name: name, Body: body, Stale: stale}
+			res[i] = &SubEntry{URL: u, Name: name, Body: body}
 		}(i, u)
 	}
 	wg.Wait()
@@ -511,7 +477,6 @@ func (c *Core) applyServers(list []*Server, warnings []string) {
 	reg, lte, ex := 0, 0, 0
 	byTag := map[string]*Server{}
 	for _, s := range list {
-		s.fingerprint = fingerprint(s)
 		byTag[s.Tag] = s
 		switch s.Group {
 		case GroupRegular:
@@ -662,8 +627,8 @@ func (c *Core) startCore(g int) error {
 	c.setPhase(g, "Поиск самого быстрого сервера ("+c.groupLabel(group)+")")
 	working := c.ensureWorkingGroup(g, group, true)
 	if working == "" {
-		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторим подключение автоматически")
-		c.scheduleRetry(g)
+		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторная попытка через несколько секунд")
+		c.scheduleRetry(g, 15*time.Second)
 	} else {
 		c.setState(g, StOn, "")
 		if pn := c.prefs.Get().Pinned; pn != "" && !c.applyPin(pn) {
@@ -711,12 +676,11 @@ var tunAddrs = [][2]string{
 // retry=true when the failure is an address conflict worth another address.
 func (c *Core) startSingBox(g int, servers []*Server, group string, idx int) (ok, retry bool, err error) {
 	port, speedPort, secret := freePort(), freePort(), randHex(16)
-	prefs := c.prefs.Get()
 	cfg, err := BuildSingBox(servers, BuildOptions{SpeedPort: speedPort,
-		DNSFilter: prefs.DNSFilter, RuDirect: prefs.RuDirect, BlockedVPN: prefs.BlockedVPN,
+		RuDirect: c.prefs.Get().RuDirect, BlockedVPN: c.prefs.Get().BlockedVPN,
 		RuleDir: c.ruleDir, Secret: secret, ClashPort: port, InitialGroup: group,
-		TunName: "Dash", TunAddr4: tunAddrs[idx][0], TunAddr6: tunAddrs[idx][1], BypassProcs: append(bypassProcs(), prefs.BypassApps...),
-		DirectSites: prefs.DirectSites})
+		TunName: "Dash", TunAddr4: tunAddrs[idx][0], TunAddr6: tunAddrs[idx][1], BypassProcs: append(bypassProcs(), c.prefs.Get().BypassApps...),
+		DirectSites: c.prefs.Get().DirectSites})
 	if err != nil {
 		return false, false, err
 	}
@@ -731,8 +695,6 @@ func (c *Core) startSingBox(g int, servers []*Server, group string, idx int) (ok
 	clash := NewClash(port, secret)
 	c.mu.Lock()
 	c.sbProc, c.clash, c.speedPort, c.autoTag = p.cmd, clash, speedPort, ""
-	// Subscription order may have changed, so srvN can now identify a different server.
-	c.resetProbesLocked()
 	c.mu.Unlock()
 	deadline := time.Now().Add(25 * time.Second)
 	for !clash.Alive() {
@@ -879,25 +841,14 @@ func (c *Core) ensureWorkingGroup(g int, group string, initial bool) string {
 	if cl == nil {
 		return ""
 	}
-	network := networkID()
 	var res map[string]int
 	if initial {
-		if c.tryRecent(g, cl, group, networkID) {
-			return group
-		}
 		res = c.quickTest(g, cl, group)
 	} else {
 		res = cl.TestGroup(group, 5000)
 	}
 	c.log.Add(fmt.Sprintf("Пинг (%s): отвечают %d из %d", c.groupLabel(group), len(res), c.countGroup(group)))
 	use := group
-	// One extra candidate per empty group, never another full batch.
-	if len(res) == 0 && c.current(g) {
-		tag := cl.Now(group)
-		if d := c.fallbackDelay(cl, tag, network); d > 0 {
-			res = map[string]int{tag: d}
-		}
-	}
 	if len(res) == 0 && group == GroupNameRegular {
 		// main servers are preferred: re-check once with a longer timeout before giving up on them
 		// (right after start the adapter may not carry traffic yet, a single slow round is not "dead")
@@ -920,7 +871,7 @@ func (c *Core) ensureWorkingGroup(g int, group string, initial bool) string {
 			}
 		}
 	}
-	if len(res) == 0 || !c.current(g) || network != networkID() {
+	if len(res) == 0 || !c.current(g) {
 		return ""
 	}
 	blocked := use == GroupNameLTE && group == GroupNameRegular
@@ -936,12 +887,11 @@ func (c *Core) ensureWorkingGroup(g int, group string, initial bool) string {
 	return use
 }
 
-// quickTest waits at most 1.5 s after the first answer; the full count comes later.
+// quickTest waits only 1.5 s after the first answer; the full count comes later.
 func (c *Core) quickTest(g int, cl *Clash, group string) map[string]int {
-	network := networkID()
 	return cl.TestGroupQuick(group, 5000, 1500*time.Millisecond, func(all map[string]int) {
 		c.mu.Lock()
-		mine := c.gen == g && c.activeGroup == group && c.clash == cl && network == networkID()
+		mine := c.gen == g && c.activeGroup == group
 		if mine {
 			c.alive = len(all)
 		}
@@ -960,7 +910,7 @@ const slowMs = 250
 // re-selects now. Open connections stay where they are; new ones go through the new server.
 func (c *Core) preferFaster(g int, cl *Clash, group string, res map[string]int) {
 	c.mu.Lock()
-	ok := c.gen == g && c.state == StOn && c.activeGroup == group && c.recovery.canOptimize(time.Now())
+	ok := c.gen == g && c.state == StOn && c.activeGroup == group
 	c.mu.Unlock()
 	if !ok || len(res) == 0 || c.pinnedTag() != "" {
 		return
@@ -973,7 +923,7 @@ func (c *Core) preferFaster(g int, cl *Clash, group string, res map[string]int) 
 			bestTag, best = t, d
 		}
 	}
-	if bestTag == cur || curOK && !faster(cd, best) {
+	if bestTag == cur || curOK && (cd-best < 150 || cd*2 < best*3) {
 		return
 	}
 	c.mu.Lock()
@@ -994,29 +944,16 @@ func (c *Core) preferFaster(g int, cl *Clash, group string, res map[string]int) 
 	c.refreshStatus()
 }
 
-func (c *Core) scheduleRetry(g int) {
+func (c *Core) scheduleRetry(g int, d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.gen != g || c.state != StWaiting {
+	if c.gen != g || c.state == StOff {
 		return
 	}
 	if c.pendingRetry != nil {
-		return
+		c.pendingRetry.Stop()
 	}
-	var timer *time.Timer
-	timer = time.AfterFunc(c.recovery.nextDelay(time.Now()), func() {
-		c.evaluationMu.Lock()
-		defer c.evaluationMu.Unlock()
-		c.mu.Lock()
-		if c.pendingRetry != timer || c.gen != g || c.state != StWaiting {
-			c.mu.Unlock()
-			return
-		}
-		c.pendingRetry = nil
-		c.mu.Unlock()
-		c.evaluate(g, "retry")
-	})
-	c.pendingRetry = timer
+	c.pendingRetry = time.AfterFunc(d, func() { c.reevaluate(g, "retry") })
 }
 
 func (c *Core) pinnedTag() string {
@@ -1034,13 +971,6 @@ func (c *Core) pinnedTag() string {
 }
 
 func (c *Core) reevaluate(g int, cause string) {
-	c.evaluationMu.Lock()
-	defer c.evaluationMu.Unlock()
-	c.evaluate(g, cause)
-}
-
-func (c *Core) evaluate(g int, cause string) {
-	network := networkID()
 	if !c.current(g) {
 		return
 	}
@@ -1050,62 +980,34 @@ func (c *Core) evaluate(g int, cause string) {
 	}
 	c.mu.Lock()
 	waiting := c.state == StWaiting
-	if waiting && cause == "periodic" && c.pendingRetry != nil {
-		c.mu.Unlock()
-		return
-	}
 	active := c.activeGroup
+	blocked := c.regularBlocked
+	lastTry := c.lastRegularTry
 	prev := c.serverName
 	auto := c.autoTag
 	c.mu.Unlock()
-	if cause == "retry" && !waiting {
-		return
-	}
-	if pt := c.pinnedTag(); pt != "" {
+	if c.pinnedTag() != "" {
 		if waiting {
-			d := c.checkedDelay(cl, pt, 3000)
-			c.mu.Lock()
-			current := c.byTag[pt]
-			c.mu.Unlock()
-			if d <= 0 {
-				pin := c.prefs.Get().Pinned
-				if current == nil || !current.inProfile(pin) || !c.selectProfile(cl, pin, pt) {
-					c.setPhase(g, "Выбранный сервер не отвечает. Повторная проверка")
-					c.scheduleRetry(g)
-					return
-				}
-			}
-			if network != networkID() {
-				c.scheduleRetry(g)
-				return
-			}
 			c.setState(g, StOn, "")
 		}
 		c.refreshStatus()
 		return
 	}
 	want := c.desiredGroup()
-	if cause == "periodic" && !waiting && active == GroupNameLTE && want == GroupNameRegular {
-		c.checkRegularReturn(g, cl, network)
-		return
+	if want != active && blocked && cause == "periodic" && time.Since(lastTry) < 90*time.Second {
+		want = active // stay on white-list servers for now
 	}
 	if auto != "" {
 		if cause == "periodic" && want == active && !waiting {
 			c.refreshStatus() // the watchdog looks after the speed check's server
 			return
 		}
-		if cause == "net" && want == active {
-			d := c.checkedDelay(cl, auto, 2500)
-			if !c.current(g) || network != networkID() {
-				return
-			}
-			if d > 0 {
-				c.setState(g, StOn, "")
-				c.refreshStatus()
-				return
-			}
-		}
 		c.clearAuto(cl, active)
+	}
+	if want == GroupNameRegular && want != active {
+		c.mu.Lock()
+		c.lastRegularTry = time.Now()
+		c.mu.Unlock()
 	}
 	c.mu.Lock()
 	c.switching = true
@@ -1115,7 +1017,7 @@ func (c *Core) evaluate(g int, cause string) {
 		used = c.ensureWorkingGroup(g, want, false)
 	} else {
 		cur := cl.Now(active)
-		if d := cl.LastDelay(cur); d > 0 && cur != "" && cause == "periodic" {
+		if d := cl.LastDelay(cur); d > 0 && cur != "" && cause != "resume" {
 			used = active
 		} else if res := cl.TestGroup(active, 5000); len(res) > 0 {
 			used = active
@@ -1132,13 +1034,9 @@ func (c *Core) evaluate(g int, cause string) {
 	if !c.current(g) {
 		return
 	}
-	if network != networkID() {
-		c.scheduleRetry(g)
-		return
-	}
 	if used == "" {
-		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторим подключение автоматически")
-		c.scheduleRetry(g)
+		c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторная попытка через несколько секунд")
+		c.scheduleRetry(g, 15*time.Second)
 		return
 	}
 	if waiting {
@@ -1194,10 +1092,6 @@ func (c *Core) refreshStatus() {
 	gs := c.countGroup(group)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.clash != cl {
-		return
-	}
-	c.recovery.observe(tag, time.Now())
 	c.group, c.pinned, c.gsize = group, pinned, gs
 	if s, ok := c.byTag[tag]; ok {
 		c.serverName = s.Name
@@ -1227,15 +1121,11 @@ func (c *Core) loops(g int) {
 	defer periodic.Stop()
 	defer subs.Stop()
 	last := time.Now()
-	lastNetwork := networkID()
 	for {
 		select {
 		case <-stop:
 			return
 		case <-status.C:
-			network := networkID()
-			changed := network != lastNetwork
-			lastNetwork = network
 			// a long gap between ticks means the PC was asleep: old connections are dead
 			if time.Since(last) > 30*time.Second {
 				c.log.Add("Выход из сна — проверка соединения")
@@ -1244,10 +1134,6 @@ func (c *Core) loops(g int) {
 					cl.CloseAll()
 				}
 				go c.reevaluate(g, "resume")
-			} else if changed && c.current(g) {
-				c.clearFrozen()
-				c.log.Add("Сеть изменилась — проверка соединения")
-				go c.reevaluate(g, "net")
 			}
 			last = time.Now()
 			c.refreshStatus()
@@ -1256,8 +1142,54 @@ func (c *Core) loops(g int) {
 		case <-periodic.C:
 			c.reevaluate(g, "periodic")
 		case <-subs.C:
-			go c.checkSub(g)
+			c.checkSub(g)
 		}
+	}
+}
+
+// traffic samples the core's byte counters once a second while the run is current.
+func (c *Core) traffic(g int) {
+	c.mu.Lock()
+	stop := c.stopCh
+	c.mu.Unlock()
+	if stop == nil {
+		return
+	}
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	defer func() {
+		c.mu.Lock()
+		if c.gen == g {
+			c.downRate, c.upRate = 0, 0
+		}
+		c.mu.Unlock()
+	}()
+	var lastD, lastU int64 = -1, -1
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		cl := c.cl()
+		if cl == nil {
+			continue
+		}
+		d, u, ok := cl.Totals()
+		if !ok {
+			lastD, lastU = -1, -1
+			continue
+		}
+		var dr, ur int64
+		if lastD >= 0 && d >= lastD && u >= lastU {
+			dr, ur = d-lastD, u-lastU
+		}
+		lastD, lastU = d, u
+		c.mu.Lock()
+		if c.gen == g {
+			c.downRate, c.upRate = dr, ur
+		}
+		c.mu.Unlock()
 	}
 }
 
@@ -1285,33 +1217,23 @@ func (c *Core) watch(g int) {
 	if tag == "" {
 		return
 	}
-	network := networkID()
-	d := c.checkedDelay(cl, tag, 5000)
-	if network != networkID() || !c.current(g) || cl != c.cl() {
-		return
-	}
-	if d <= 0 && (c.pinnedTag() != "" || cl.Now(group) != tag) {
-		return
-	}
-	if d > 0 {
+	if d := cl.Delay(tag, 5000); d > 0 {
 		c.mu.Lock()
-		c.recovery.misses, c.ping = 0, d
-		check := c.recovery.canOptimize(time.Now()) && d >= slowMs && time.Since(c.lastFasterCheck) > time.Minute
+		c.deadCount, c.ping = 0, d
+		check := d >= slowMs && time.Since(c.lastFasterCheck) > time.Minute
 		if check {
 			c.lastFasterCheck = time.Now()
 		}
 		c.mu.Unlock()
 		c.maybeLoadCheck(g, tag)
 		if check {
-			res := cl.TestGroup(group, 5000)
-			if network == networkID() {
-				c.preferFaster(g, cl, group, res)
-			}
+			c.preferFaster(g, cl, group, cl.TestGroup(group, 5000))
 		}
 		return
 	}
 	c.mu.Lock()
-	dc := c.recovery.miss(tag)
+	c.deadCount++
+	dc := c.deadCount
 	name := tag
 	if s, ok := c.byTag[tag]; ok {
 		name = s.Name
@@ -1322,9 +1244,8 @@ func (c *Core) watch(g int) {
 		return
 	}
 	c.mu.Lock()
-	c.recovery.misses = 0
+	c.deadCount = 0
 	c.mu.Unlock()
-	c.recordDisconnect(g, cl, tag, group)
 	res := cl.GroupCheck(group, 5000)
 	now := cl.Now(group)
 	if len(res) == 0 {
@@ -1347,35 +1268,24 @@ func (c *Core) watch(g int) {
 
 // watchAuto: the speed check's server stopped answering, back to the group's choice.
 func (c *Core) watchAuto(g int, cl *Clash, group, tag string) {
-	network := networkID()
-	d := c.checkedDelay(cl, tag, 5000)
-	if network != networkID() || !c.current(g) || cl != c.cl() {
-		return
-	}
-	c.mu.Lock()
-	still := c.autoTag == tag && !c.switching && c.state == StOn
-	c.mu.Unlock()
-	if !still {
-		return
-	}
-	if d > 0 {
+	if d := cl.Delay(tag, 5000); d > 0 {
 		c.mu.Lock()
-		c.recovery.misses, c.ping = 0, d
+		c.deadCount, c.ping = 0, d
 		c.mu.Unlock()
 		c.maybeLoadCheck(g, tag)
 		return
 	}
 	c.mu.Lock()
-	dc := c.recovery.miss(tag)
+	c.deadCount++
+	dc := c.deadCount
 	c.mu.Unlock()
 	c.log.Add(fmt.Sprintf("Сервер %s не ответил (%d)", c.nameOf(tag), dc))
 	if dc < 2 {
 		return
 	}
 	c.mu.Lock()
-	c.recovery.misses = 0
+	c.deadCount = 0
 	c.mu.Unlock()
-	c.recordDisconnect(g, cl, tag, group)
 	c.clearAuto(cl, group)
 	if res := cl.GroupCheck(group, 5000); len(res) == 0 && len(cl.TestGroup(group, 4000)) == 0 {
 		c.reevaluate(g, "dead")
@@ -1390,11 +1300,7 @@ func (c *Core) watchAuto(g int, cl *Clash, group, tag string) {
 }
 
 func (c *Core) watchPinned(g int, cl *Clash, tag string) {
-	network := networkID()
-	d := c.checkedDelay(cl, tag, 5000)
-	if network != networkID() || cl != c.cl() || c.pinnedTag() != tag {
-		return
-	}
+	d := cl.Delay(tag, 5000)
 	c.mu.Lock()
 	if c.gen != g || c.switching || c.state != StOn {
 		c.mu.Unlock()
@@ -1403,35 +1309,18 @@ func (c *Core) watchPinned(g int, cl *Clash, tag string) {
 	c.ping = d
 	warn := false
 	if d > 0 {
-		c.recovery.misses = 0
-	} else {
-		c.recovery.miss(tag)
-		warn = c.recovery.misses == 2
+		c.deadCount = 0
+	} else if c.deadCount < 2 {
+		c.deadCount++
+		warn = c.deadCount == 2
 	}
-	retry := scanProfile(c.recovery.misses)
-	current := c.byTag[tag]
 	c.mu.Unlock()
-	if d > 0 && current != nil && current.inProfile(c.prefs.Get().Pinned) {
-		c.maybeLoadCheck(g, tag)
-	}
-	if retry && current != nil {
-		pin := c.prefs.Get().Pinned
-		if current.inProfile(pin) && c.selectProfile(cl, pin, tag) {
-			cl.CloseAll()
-			c.refreshStatus()
-			return
-		}
-	}
 	if warn {
 		c.showBanner("Выбранный сервер не отвечает", 2)
 	}
 }
 
 func (c *Core) checkSub(g int) {
-	if !c.subMu.TryLock() {
-		return
-	}
-	defer c.subMu.Unlock()
 	c.remind(time.Now())
 	if !c.current(g) || time.Since(time.Unix(c.prefs.Get().SubUpdated, 0)) < subRefresh {
 		return
@@ -1445,19 +1334,12 @@ func (c *Core) checkSub(g int) {
 		return
 	}
 	entries := c.loadSubs(urls)
-	if !slices.Equal(c.prefs.Get().Subs, urls) || !c.current(g) {
-		return
-	}
-	if len(entries) != len(urls) {
-		c.log.Add("Обновлены не все подписки, сохраняем текущие серверы")
-		return
-	}
 	var warnings, stubs []string
 	fresh := c.prefs.Arrange(MergeSubs(entries, &warnings, &stubs))
 	if !c.current(g) {
 		return
 	}
-	if !slices.ContainsFunc(fresh, func(s *Server) bool { return s.Group != GroupExcluded }) {
+	if len(fresh) == 0 {
 		c.log.Add("Автообновление: подписки не скачались, повтор позже")
 		return
 	}
@@ -1504,79 +1386,13 @@ func (c *Core) applyPin(name string) bool {
 	}
 	c.mu.Unlock()
 	if tag == "" {
-		return c.selectProfile(cl, name, "")
+		return false
 	}
 	_ = cl.Select(Selector, tag)
 	c.mu.Lock()
-	c.recovery.misses = 0
+	c.deadCount = 0
 	c.mu.Unlock()
 	c.log.Add("Сервер выбран вручную: " + name)
-	return true
-}
-
-// Limit failover to the chosen profile. Keep the pin when all its members are offline.
-func (c *Core) selectProfile(cl *Clash, pin, failed string) bool {
-	var skip map[string]bool
-	if failed != "" {
-		skip = c.frozenNow()
-	}
-	c.mu.Lock()
-	var tags []string
-	for _, s := range c.servers {
-		if s.inProfile(pin) && s.Tag != failed && !skip[s.Tag] {
-			tags = append(tags, s.Tag)
-		}
-	}
-	c.mu.Unlock()
-	if len(tags) == 0 {
-		return false
-	}
-	var mu sync.Mutex
-	network := networkID()
-	delays := map[string]int{}
-	cl.TestTags(tags, 4000, func(tag string, d int) {
-		mu.Lock()
-		delays[tag] = d
-		mu.Unlock()
-	})
-	if network != networkID() || c.cl() != cl || c.prefs.Get().Pinned != pin {
-		return failed == ""
-	}
-	c.mu.Lock()
-	best := ""
-	now := time.Now()
-	for _, tag := range tags {
-		d := delays[tag]
-		c.pings[tag] = d
-		if d <= 0 {
-			continue
-		}
-		better := best == "" || d < delays[best]
-		if failed != "" {
-			better = c.recovery.prefer(tag, d, best, delays[best], now)
-		}
-		if better {
-			best = tag
-		}
-	}
-	c.mu.Unlock()
-	if best == "" {
-		if failed != "" {
-			return false
-		}
-		best = tags[0]
-	}
-	if err := cl.Select(Selector, best); err != nil {
-		c.log.Add("Не удалось выбрать сервер профиля")
-		return false
-	}
-	c.mu.Lock()
-	c.recovery.misses = 0
-	if failed != "" {
-		c.recovery.leftFailed(failed, time.Now())
-	}
-	c.mu.Unlock()
-	c.log.Add("Выбран сервер профиля: " + c.nameOf(best))
 	return true
 }
 
@@ -1601,14 +1417,13 @@ func (c *Core) Pin(name string) error {
 			c.log.Add("Возврат к автовыбору")
 			grp := c.desiredGroup()
 			if c.ensureWorkingGroup(g, grp, false) != "" {
-				c.setState(g, StOn, "")
 				c.laterSpeedCheck(g)
 			} else {
 				if cl := c.cl(); cl != nil {
 					_ = cl.Select(Selector, grp)
 				}
-				c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторим подключение автоматически")
-				c.scheduleRetry(g)
+				c.setState(g, StWaiting, "Ни один сервер не отвечает. Повторная попытка через несколько секунд")
+				c.scheduleRetry(g, 15*time.Second)
 			}
 		} else if !c.applyPin(name) {
 			c.prefs.Update(func(d *PrefsData) { d.Pinned = "" })
@@ -1628,7 +1443,6 @@ func (c *Core) PingAll() {
 		c.mu.Unlock()
 		return
 	}
-	network := networkID()
 	c.pinging = true
 	c.pings = map[string]int{}
 	var tags []string
@@ -1640,13 +1454,8 @@ func (c *Core) PingAll() {
 	c.mu.Unlock()
 	go func() {
 		cl.TestTags(tags, 5000, func(tag string, d int) {
-			if network != networkID() {
-				return
-			}
 			c.mu.Lock()
-			if c.clash == cl {
-				c.pings[tag] = d
-			}
+			c.pings[tag] = d
 			c.mu.Unlock()
 		})
 		c.mu.Lock()
@@ -1662,7 +1471,6 @@ func (c *Core) PingCurrent() {
 		c.mu.Unlock()
 		return
 	}
-	network := networkID()
 	c.pingingC = true
 	group := c.activeGroup
 	c.mu.Unlock()
@@ -1678,14 +1486,9 @@ func (c *Core) PingCurrent() {
 		}
 		d := -1
 		if tag != "" {
-			d = c.checkedDelay(cl, tag, 5000)
+			d = cl.Delay(tag, 5000)
 		}
 		c.mu.Lock()
-		if network != networkID() || cl != c.clash {
-			c.pingingC = false
-			c.mu.Unlock()
-			return
-		}
 		c.ping = d
 		if tag != "" {
 			c.pings[tag] = d
@@ -1731,10 +1534,10 @@ func (c *Core) View() StateView {
 	v := StateView{State: c.state, Phase: c.phase, Error: c.errMsg, Server: c.serverName, Ping: c.ping,
 		Alive: c.alive, Group: c.group, Pinned: c.pinned, Switching: c.switching, RegularBlocked: c.regularBlocked,
 		PingingCurrent: c.pingingC, Pinging: c.pinging, Summary: c.lastServers, Version: Version,
-		HasSubs: c.prefs.hasSubs()}
+		HasSubs: len(c.prefs.Get().Subs) > 0}
 	if c.state == StOn {
 		v.Since = c.since.Unix()
-		v.Down, v.Up = c.traffic.rates(c.clash, time.Now())
+		v.Down, v.Up = c.downRate, c.upRate
 	}
 	if c.banner != "" && time.Since(c.bannerAt) < 7*time.Second && c.state != StOff {
 		v.Banner, v.BannerTone = c.banner, c.bannerTone
@@ -1743,14 +1546,12 @@ func (c *Core) View() StateView {
 }
 
 type ServerView struct {
-	Name      string `json:"name"`
-	Profile   string `json:"profile,omitempty"`
-	ProfileID string `json:"profileId,omitempty"`
-	Group     string `json:"group"`
-	Sub       string `json:"sub"`
-	Off       bool   `json:"off"`
-	Ping      int    `json:"ping"` // 0 unknown, -1 no answer
-	Xhttp     bool   `json:"xhttp"`
+	Name  string `json:"name"`
+	Group string `json:"group"`
+	Sub   string `json:"sub"`
+	Off   bool   `json:"off"`
+	Ping  int    `json:"ping"` // 0 unknown, -1 no answer
+	Xhttp bool   `json:"xhttp"`
 }
 
 func (c *Core) Servers() []ServerView {
@@ -1781,7 +1582,7 @@ func (c *Core) Servers() []ServerView {
 		if r := roles[s.Name]; r != "" {
 			g = r // chosen while the core runs the old list: show it now, applied on reconnect
 		}
-		out = append(out, ServerView{Name: s.Name, Profile: s.Profile, ProfileID: s.ProfileID, Group: g, Sub: s.Sub, Off: off[s.Name], Ping: pings[s.Tag], Xhttp: s.Xray != nil})
+		out = append(out, ServerView{Name: s.Name, Group: g, Sub: s.Sub, Off: off[s.Name], Ping: pings[s.Tag], Xhttp: s.Xray != nil})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]

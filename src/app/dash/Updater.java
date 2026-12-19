@@ -23,10 +23,9 @@ public final class Updater {
     // the same file from api.github.com, for providers that block raw.githubusercontent.com
     static final String VERSION_API = "https://api.github.com/repos/Callzik/DashVPN/contents/version.json";
     static final String ACTION_STATUS = "app.dash.INSTALL_STATUS";
-    static volatile boolean beta = false;
-    static volatile boolean checked;
+    private static final long CHECK_EVERY = 3 * 3600_000L;
 
-    // state for Settings → Update
+    // state for the main screen
     static volatile String newVersion = "";
     static volatile String apkUrl = "";
     static volatile String apkSha = ""; // lowercase hex SHA-256 from version.json, empty if not published
@@ -35,7 +34,7 @@ public final class Updater {
     static volatile String checkError = ""; // last check failed, shown on the update page
     static volatile boolean checking;
     static volatile long installAt; // when the APK went to the installer
-    static volatile Intent confirm; // system "install?" screen waiting for the settings page to open it
+    static volatile Intent confirm; // system "install?" screen waiting for the main screen to open it
 
     private Updater() {}
 
@@ -47,30 +46,37 @@ public final class Updater {
         }
     }
 
-    /** Only an explicit tap in Settings may check either channel. */
-    static synchronized void check(final Context ctx, final boolean wantBeta) {
-        if (checking || progress >= 0) return;
+    /** Background check, at most every few hours unless forced. */
+    static void check(final Context ctx, boolean force) {
         final Context c = ctx.getApplicationContext();
+        final android.content.SharedPreferences sp = c.getSharedPreferences("main", Context.MODE_PRIVATE);
+        // show what was found earlier right away
+        if (newVersion.isEmpty() && sp.getInt("upd_code", 0) > currentCode(c)) {
+            newVersion = sp.getString("upd_ver", "");
+            apkUrl = sp.getString("upd_url", "");
+            apkSha = sp.getString("upd_sha", "");
+        }
+        if (checking) return;
+        if (!force && System.currentTimeMillis() - sp.getLong("upd_checked", 0) < CHECK_EVERY) return;
         checking = true;
-        beta = wantBeta;
-        checked = false;
-        newVersion = apkUrl = apkSha = error = checkError = "";
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    JSONObject root = new JSONObject(manifest(wantBeta));
-                    if (wantBeta != "beta".equals(root.optString("channel"))) throw new java.io.IOException("Неверный канал");
-                    JSONObject a = root.getJSONObject("android");
+                    checkError = "";
+                    JSONObject a = new JSONObject(manifest()).getJSONObject("android");
+                    int code = a.getInt("code");
                     String ver = a.getString("version"), url = a.getString("url");
-                    String sha = a.getString("sha256").trim().toLowerCase(java.util.Locale.ROOT);
-                    if (!sha.matches("[0-9a-f]{64}") || !url.startsWith("https://github.com/Callzik/DashVPN/releases/download/")
-                            || ver.contains("-beta.") != wantBeta) throw new java.io.IOException("Неверный манифест");
-                    if (a.getInt("code") > currentCode(c)) {
+                    String sha = a.optString("sha256", "").trim().toLowerCase(java.util.Locale.ROOT);
+                    sp.edit().putLong("upd_checked", System.currentTimeMillis())
+                            .putInt("upd_code", code).putString("upd_ver", ver).putString("upd_url", url)
+                            .putString("upd_sha", sha).apply();
+                    if (code > currentCode(c)) {
+                        newVersion = ver;
                         apkUrl = url;
                         apkSha = sha;
-                        newVersion = ver;
+                    } else {
+                        newVersion = "";
                     }
-                    checked = true;
                 } catch (Exception e) {
                     checkError = "Не удалось проверить обновления";
                     AppState.log("Проверка обновлений: " + e.getMessage());
@@ -94,18 +100,16 @@ public final class Updater {
         return vpn == null ? new String[] {null} : new String[] {vpn, null};
     }
 
-    private static String manifest(boolean wantBeta) throws Exception {
-        String raw = wantBeta ? VERSION_URL.replace("/main/version.json", "/beta/beta.json") : VERSION_URL;
-        String api = wantBeta ? VERSION_API.replace("/version.json", "/beta.json?ref=beta") : VERSION_API;
+    private static String manifest() throws Exception {
         Exception last = null;
         for (String login : routes()) {
             try {
-                return Fetch.text(raw, "*/*", ConfigBuilder.PROBE_PORT, login);
+                return Fetch.text(VERSION_URL, "*/*", ConfigBuilder.PROBE_PORT, login);
             } catch (Exception e) {
                 last = e;
             }
             try {
-                return Fetch.text(api, "application/vnd.github.raw", ConfigBuilder.PROBE_PORT, login);
+                return Fetch.text(VERSION_API, "application/vnd.github.raw", ConfigBuilder.PROBE_PORT, login);
             } catch (Exception e) {
                 last = e;
             }
@@ -217,7 +221,7 @@ public final class Updater {
         }, "update-install").start();
     }
 
-    /** Called by the visible settings page: opens the installer's confirm screen if one is waiting. */
+    /** Called by the visible main screen: opens the installer's confirm screen if one is waiting. */
     static void showConfirm(Activity act) {
         Intent i = confirm;
         if (i == null) return;
@@ -263,7 +267,7 @@ public final class Updater {
                 ask.setFlags((ask.getFlags() & ~(Intent.FLAG_GRANT_READ_URI_PERMISSION
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                         | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)) | Intent.FLAG_ACTIVITY_NEW_TASK);
-                confirm = ask; // the settings page opens it on its next tick (or on return to Dash)
+                confirm = ask; // the main screen opens it on its next tick (or on return to Dash)
                 installAt = System.currentTimeMillis();
             }
             return;

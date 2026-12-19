@@ -14,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /** State shared between the VPN service and the screens (same process). */
 public final class AppState {
     public static final int OFF = 0, CONNECTING = 1, ON = 2, WAITING = 3;
-    public static final int WL_UNKNOWN = WlDecision.UNKNOWN, WL_OFF = WlDecision.OFF, WL_ON = WlDecision.ON, WL_NONET = WlDecision.NONET;
+    public static final int WL_UNKNOWN = -1, WL_OFF = 0, WL_ON = 1, WL_NONET = 2;
 
     public static volatile int vpn = OFF;
     public static volatile String phase = "";

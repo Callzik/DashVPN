@@ -208,15 +208,7 @@ func main() {
 		app.API.quit()
 	}
 	w.SetSize(440, 820, webview2.HintMin)
-	hwnd := uintptr(w.Window())
-	app.Core.mu.Lock()
-	app.Core.windowVisible = func() bool {
-		visible, _, _ := procIsWindowVisible.Call(hwnd)
-		minimized, _, _ := procIsIconic.Call(hwnd)
-		return visible != 0 && minimized == 0
-	}
-	app.Core.mu.Unlock()
-	tr := newTray(hwnd, app, app.API.quit)
+	tr := newTray(uintptr(w.Window()), app, app.API.quit)
 	app.Core.Notify = tr.Notify
 	if hidden {
 		procShowWindow.Call(uintptr(w.Window()), swHide) // started with Windows: stay in the tray

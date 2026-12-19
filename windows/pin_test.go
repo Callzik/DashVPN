@@ -14,8 +14,6 @@ func TestWatchKeepsManualServerWhenProbesFail(t *testing.T) {
 	var available atomic.Bool
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.URL.Path == "/":
-			fmt.Fprint(w, "{}")
 		case r.Method == http.MethodGet && r.URL.Path == "/proxies/"+Selector:
 			fmt.Fprintf(w, `{"now":%q}`, tag)
 		case r.Method == http.MethodGet && r.URL.Path == "/proxies/"+tag+"/delay":

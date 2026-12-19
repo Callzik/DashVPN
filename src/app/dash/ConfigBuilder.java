@@ -17,7 +17,6 @@ public final class ConfigBuilder {
     public static final String TEST_URL = "https://www.gstatic.com/generate_204";
 
     public static final class Options {
-        public boolean dnsFilter;
         public boolean ruDirect = true;
         public boolean blockedViaVpn = true;
         public String ruleDir = "";
@@ -85,10 +84,6 @@ public final class ConfigBuilder {
         List<Object> myIps = Sites.cidrs(opt.directSites);
         // the user's own list wins over every other rule; resolved locally so the site gets its nearest address
         if (!myDomains.isEmpty()) dnsRules.add(Json.obj("domain_suffix", myDomains, "server", "dns-direct"));
-        if (opt.dnsFilter) {
-            ruleSets.add(local("ads", dir + "ads.srs"));
-            dnsRules.add(Json.obj("rule_set", Json.arr("ads"), "action", "predefined", "rcode", "NXDOMAIN"));
-        }
         dnsRules.add(Json.obj("rule_set", Json.arr("ru-inside"), "server", "dns-direct"));
         if (opt.blockedViaVpn) dnsRules.add(Json.obj("rule_set", Json.arr("ru-blocked"), "server", "dns-remote"));
         if (opt.ruDirect) {

@@ -29,7 +29,7 @@ public final class WlProbe {
         }
 
         public String detail() {
-            return "Российские сайты " + (ru[0] || ru[1] ? "да" : "нет") + " · зарубежные " + foreignOk() + " из " + foreign.length;
+            return "Госуслуги " + (ru[0] || ru[1] ? "да" : "нет") + " · зарубежные " + foreignOk() + " из " + foreign.length;
         }
 
         public String logLine() {
@@ -53,10 +53,10 @@ public final class WlProbe {
         final Result r = new Result();
         start(network, FOREIGN, r.foreign, r.foreignDone, r);
         start(network, RU, r.ru, r.ruDone, r);
-        long deadline = android.os.SystemClock.elapsedRealtime() + 8000;
+        long deadline = System.currentTimeMillis() + 8000;
         synchronized (r) {
             while (!decided(r)) {
-                long left = deadline - android.os.SystemClock.elapsedRealtime();
+                long left = deadline - System.currentTimeMillis();
                 if (left <= 0) break;
                 try {
                     r.wait(left);
@@ -67,7 +67,10 @@ public final class WlProbe {
             boolean early = decided(r);
             boolean ruOk = r.ru[0] || r.ru[1];
             int fr = r.foreignOk();
-            r.state = WlDecision.classify(ruOk, fr);
+            if (fr >= 2) r.state = AppState.WL_OFF;
+            else if (ruOk) r.state = AppState.WL_ON;
+            else if (fr == 1) r.state = AppState.WL_OFF; // Russian sites down but abroad works: not white lists
+            else r.state = AppState.WL_NONET;
             // a snapshot: late answers must not change what was logged
             Result out = new Result();
             out.state = r.state;
@@ -110,7 +113,6 @@ public final class WlProbe {
             c = (HttpURLConnection) (network != null ? network.openConnection(u) : u.openConnection());
             c.setConnectTimeout(5000);
             c.setReadTimeout(5000);
-            c.setUseCaches(false);
             c.setInstanceFollowRedirects(false);
             c.setRequestMethod("GET");
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/128 Mobile Safari/537.36");

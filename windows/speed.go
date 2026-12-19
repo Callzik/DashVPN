@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -23,10 +22,8 @@ var LoadURL = "https://speed.cloudflare.com/__down?bytes=131072"
 
 var fallbackLoadURL = "https://code.jquery.com/jquery-3.7.1.js"
 
-// Keep the probes separate, excluding both from the user traffic total.
-var speedBytes, loadBytes atomic.Int64
-
-func testBytes() int64 { return speedBytes.Load() + loadBytes.Load() }
+// testBytes counts what the speed and load checks downloaded, so the traffic shown to the user leaves it out.
+var testBytes atomic.Int64
 
 // QuickURL is the quick round's smaller file.
 var QuickURL = "https://speed.cloudflare.com/__down?bytes=1000000"
@@ -53,7 +50,7 @@ func MeasureSpeed(port int, tag, secret string) float64 {
 }
 
 func measure(u string, window time.Duration, port int, tag, secret string) float64 {
-	_, n, el := download(u, window, port, tag, secret, &speedBytes)
+	_, n, el := download(u, window, port, tag, secret)
 	if n < 64*1024 || el <= 0 {
 		return 0
 	}
@@ -116,18 +113,17 @@ func finalists(quick map[string]float64, cur string) []string {
 
 // LoadOK: the load check file comes through one server in full.
 func LoadOK(port int, tag, secret string) bool {
-	all, _, _ := download(LoadURL, loadWindow, port, tag, secret, &loadBytes)
+	all, _, _ := download(LoadURL, loadWindow, port, tag, secret)
 	if all >= loadMin {
 		return true
 	}
-	all, _, _ = download(fallbackLoadURL, loadWindow, port, tag, secret, &loadBytes)
+	all, _, _ = download(fallbackLoadURL, loadWindow, port, tag, secret)
 	return all >= loadMin
 }
 
-// The first return value is zero for incomplete responses. Partial bytes still count for throughput.
 // download reads u through one server for up to window after the first data and returns all bytes,
 // the bytes after the first chunk and the seconds since the first chunk.
-func download(u string, window time.Duration, port int, tag, secret string, counter *atomic.Int64) (int64, int64, float64) {
+func download(u string, window time.Duration, port int, tag, secret string) (int64, int64, float64) {
 	pu := &url.URL{Scheme: "http", User: url.UserPassword(tag, secret), Host: "127.0.0.1:" + strconv.Itoa(port)}
 	tr := &http.Transport{Proxy: http.ProxyURL(pu), DisableKeepAlives: true,
 		TLSHandshakeTimeout: 6 * time.Second, ResponseHeaderTimeout: 6 * time.Second}
@@ -153,7 +149,7 @@ func download(u string, window time.Duration, port int, tag, secret string, coun
 	for {
 		k, err := resp.Body.Read(buf)
 		if k > 0 {
-			counter.Add(int64(k))
+			testBytes.Add(int64(k))
 			all += int64(k)
 			if start.IsZero() {
 				start = time.Now()
@@ -161,14 +157,7 @@ func download(u string, window time.Duration, port int, tag, secret string, coun
 				n += int64(k)
 			}
 		}
-		if !start.IsZero() && time.Since(start) > window {
-			all = 0
-			break
-		}
-		if err != nil {
-			if err != io.EOF || (resp.ContentLength >= 0 && all != resp.ContentLength) {
-				all = 0
-			}
+		if err != nil || !start.IsZero() && time.Since(start) > window {
 			break
 		}
 	}
@@ -215,18 +204,9 @@ func speedPicks(members []string, delays map[string]int, cur string, skip map[st
 	return alive
 }
 
-// A missing delay can mean the ping site failed. Require an actual download before switching.
+// spares: the spareCount best members of a group by ping that answer and are not in skip.
 func spares(members []string, delays map[string]int, skip map[string]bool) []string {
-	out := bestByPing(members, delays, skip, spareCount)
-	for _, tag := range members {
-		if len(out) == spareCount {
-			break
-		}
-		if delays[tag] <= 0 && !skip[tag] {
-			out = append(out, tag)
-		}
-	}
-	return out
+	return bestByPing(members, delays, skip, spareCount)
 }
 
 // bestByPing: the n best members of a group by ping that answer and are not in skip.
@@ -276,7 +256,7 @@ func mbit(v float64) string {
 func (c *Core) speedCheck(g int) {
 	c.mu.Lock()
 	port := c.speedPort
-	ok := c.gen == g && c.state == StOn && c.recovery.canOptimize(time.Now()) && !c.switching && !c.speedBusy && !c.loadBusy && c.autoTag == "" &&
+	ok := c.gen == g && c.state == StOn && !c.switching && !c.speedBusy && c.autoTag == "" &&
 		port > 0 && time.Since(c.lastSpeed) > speedEvery
 	if ok {
 		c.speedBusy, c.lastSpeed = true, time.Now()
@@ -295,13 +275,8 @@ func (c *Core) speedCheck(g int) {
 	if cl == nil || c.pinnedTag() != "" {
 		return
 	}
-	network := networkID()
 	cur := cl.Now(group)
-	skip := c.frozenNow()
-	if skip[cur] {
-		return
-	}
-	picks := speedPicks(cl.Members(group), cl.Delays(), cur, skip)
+	picks := speedPicks(cl.Members(group), cl.Delays(), cur, c.frozenNow())
 	if len(picks) < 2 {
 		return
 	}
@@ -333,29 +308,12 @@ func (c *Core) speedCheck(g int) {
 		speeds[t] = MeasureSpeed(port, t, cl.secret)
 		c.log.Add(fmt.Sprintf("Скорость: %s — %s", c.nameOf(t), mbit(speeds[t])))
 	}
-	if network != networkID() {
-		return
-	}
-	c.mu.Lock()
-	if c.gen != g || c.clash != cl {
-		c.mu.Unlock()
-		return
-	}
-	for tag, v := range speeds {
-		if s := c.quality.sample(c.byTag[tag].qualityKey(network, group), time.Now(), true); s != nil {
-			s.mbps = v
-			if v > 0 && v < 1 {
-				c.updateHint(c.byTag[tag], network, group, false, time.Now())
-			}
-		}
-	}
-	c.mu.Unlock()
 	best := fasterPick(speeds, cur)
 	if best == "" {
 		return
 	}
 	c.mu.Lock()
-	still := c.gen == g && c.state == StOn && c.recovery.canOptimize(time.Now()) && !c.switching && c.autoTag == "" && c.activeGroup == group
+	still := c.gen == g && c.state == StOn && !c.switching && c.autoTag == "" && c.activeGroup == group
 	c.mu.Unlock()
 	if !still || c.pinnedTag() != "" || cl.Now(group) != cur {
 		return
@@ -364,7 +322,7 @@ func (c *Core) speedCheck(g int) {
 		return
 	}
 	c.mu.Lock()
-	c.autoTag, c.recovery.misses = best, 0
+	c.autoTag, c.deadCount = best, 0
 	c.mu.Unlock()
 	c.refreshStatus()
 	c.showBanner(fmt.Sprintf("Выбран более быстрый сервер: %s · %s", c.nameOf(best), mbit(speeds[best])), 1)

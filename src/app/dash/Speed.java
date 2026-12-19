@@ -32,18 +32,12 @@ import javax.net.ssl.SSLSocketFactory;
 public final class Speed {
     static String url = "https://speed.cloudflare.com/__down?bytes=2000000";
     /** Bytes the speed and load checks downloaded, so the traffic shown to the user leaves them out. */
-    private static final AtomicLong speedBytes = new AtomicLong();
-    private static final AtomicLong loadBytes = new AtomicLong();
+    private static final AtomicLong spent = new AtomicLong();
 
-    static long speedSpent() { return speedBytes.get(); }
-    static long loadSpent() { return loadBytes.get(); }
-    static long spent() { return speedSpent() + loadSpent(); }
+    static long spent() { return spent.get(); }
 
     /** Best servers by ping that get a test download. */
     static final int CANDIDATES = 20;
-    static final int METERED_COUNT = 4;
-    static final int METERED_BYTES = 512 * 1024;
-    static final String METERED_URL = "https://speed.cloudflare.com/__down?bytes=" + METERED_BYTES;
     /** Leaders of the quick round that are measured again one by one (plus the current server). */
     static final int FINALISTS = 3;
     /** Quick round downloads running at once. */
@@ -68,13 +62,13 @@ public final class Speed {
     private Speed() {}
 
     /** Mbit/s through one server, 0 on failure. */
-    public static double measure(int port, String tag, String secret, boolean metered) {
-        return measure(metered ? METERED_URL : url, WINDOW_MS, port, tag, secret);
+    public static double measure(int port, String tag, String secret) {
+        return measure(url, WINDOW_MS, port, tag, secret);
     }
 
     private static double measure(String url, long windowMs, int port, String tag, String secret) {
         try {
-            double[] r = download(url, windowMs, port, tag, secret, speedBytes);
+            double[] r = download(url, windowMs, port, tag, secret);
             if (r[1] < 64 * 1024 || r[2] <= 0) return 0;
             return r[1] * 8 / r[2] / 1e6;
         } catch (Exception e) {
@@ -134,7 +128,7 @@ public final class Speed {
 
     private static boolean loadsFrom(String endpoint, int port, String tag, String secret) {
         try {
-            return download(endpoint, LOAD_WINDOW_MS, port, tag, secret, loadBytes)[0] >= LOAD_MIN;
+            return download(endpoint, LOAD_WINDOW_MS, port, tag, secret)[0] >= LOAD_MIN;
         } catch (Exception e) {
             return false;
         }
@@ -144,7 +138,7 @@ public final class Speed {
      * Downloads through one server for up to windowMs after the first data.
      * Returns {all bytes, bytes after the first chunk, seconds since the first chunk}.
      */
-    private static double[] download(String url, long windowMs, int port, String tag, String secret, AtomicLong counter) throws Exception {
+    private static double[] download(String url, long windowMs, int port, String tag, String secret) throws Exception {
         URL u = new URL(url);
         boolean tls = "https".equals(u.getProtocol());
         String host = u.getHost();
@@ -181,29 +175,18 @@ public final class Speed {
             InputStream in = s.getInputStream();
             String h = head(in);
             if (!h.startsWith("HTTP/1.1 200") && !h.startsWith("HTTP/1.0 200")) return new double[3];
-            String encoding = Fetch.header(h, "transfer-encoding");
-            String length = Fetch.header(h, "content-length");
-            boolean chunked = "chunked".equalsIgnoreCase(encoding);
-            long expected = chunked || length == null ? -1 : Long.parseLong(length);
-            if (chunked) in = new Fetch.Chunked(in);
             // the clock starts at the first data, so the server's ping does not count against its speed
             byte[] buf = new byte[32 * 1024];
             long start = 0, n = 0, all = 0;
             int k;
-            int limit = METERED_URL.equals(url) ? METERED_BYTES : Integer.MAX_VALUE;
-            while (all < limit && (k = in.read(buf, 0, (int) Math.min(buf.length, limit - all))) > 0) {
+            while ((k = in.read(buf)) > 0) {
                 all += k;
-                counter.addAndGet(k);
+                spent.addAndGet(k);
                 if (start == 0) start = System.nanoTime();
                 else n += k;
-                if ((System.nanoTime() - start) / 1000000 > windowMs) {
-                    all = 0; // keep the throughput sample, but fail the load check
-                    break;
-                }
-                if (expected >= 0 && all >= expected) break;
+                if ((System.nanoTime() - start) / 1000000 > windowMs) break;
             }
             if (start == 0) return new double[3];
-            if (expected >= 0 && all != expected) all = 0;
             return new double[] {all, n, (System.nanoTime() - start) / 1e9};
         } finally {
             try {
@@ -238,30 +221,9 @@ public final class Speed {
         return alive;
     }
 
-    // No preliminary round on metered networks. Include the current server in the budget.
-    static List<String> meteredPicks(List<String> members, Map<String, Integer> delays, String cur, Set<String> skip) {
-        List<String> result = best(members, delays, skip, METERED_COUNT);
-        if (cur != null && !cur.isEmpty() && !skip.contains(cur) && !result.contains(cur)) {
-            if (result.size() == METERED_COUNT) result.remove(result.size() - 1);
-            result.add(cur);
-        }
-        return result;
-    }
-
-    static List<String> profileMembers(List<Server> servers, String pin) {
-        List<String> tags = new ArrayList<>();
-        for (Server s : servers) if (s.inProfile(pin)) tags.add(s.tag);
-        return tags;
-    }
-
-    /** A missing delay can mean the ping site failed. Require a download before switching. */
+    /** The SPARES best members by ping that answer and are not in skip. */
     static List<String> spares(List<String> members, Map<String, Integer> delays, Set<String> skip) {
-        List<String> out = best(members, delays, skip, SPARES);
-        for (String tag : members) {
-            if (out.size() == SPARES) break;
-            if (delays.getOrDefault(tag, 0) <= 0 && !skip.contains(tag)) out.add(tag);
-        }
-        return out;
+        return best(members, delays, skip, SPARES);
     }
 
     /** The n best members by ping that answer and are not in skip. */

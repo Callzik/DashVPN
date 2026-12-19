@@ -9,22 +9,6 @@ public final class Server {
     public static final int EXCLUDED = 2;
 
     public String rawName;
-    String fingerprint = "";
-    String key(String scope) {
-        return scope.isEmpty() || fingerprint.isEmpty() ? "" : scope + ":" + fingerprint;
-    }
-    // Only named multi-outbound JSON configs have a profile. Its key is scoped to the subscription.
-    public String profile = "", profileId = "";
-
-    String profilePin(boolean lte) {
-        return profileId.isEmpty() ? "" : (lte ? "@lte:" : "@profile:") + profileId;
-    }
-
-    boolean inProfile(String pin) {
-        return !profileId.isEmpty() && group != EXCLUDED &&
-                ((group == REGULAR && profilePin(false).equals(pin))
-                || ((group == LTE || both) && profilePin(true).equals(pin)));
-    }
     /** Name of the subscription this server came from. */
     public String sub = "";
     public String name;

@@ -28,7 +28,6 @@ type PrefsData struct {
 	Pinned        string            `json:"pinned"`
 	Off           []string          `json:"off"`
 	Roles         map[string]string `json:"roles"` // server name -> regular | lte | both, set by the user
-	DNSFilter     bool              `json:"dns_filter"`
 	RuDirect      bool              `json:"ru_direct"`
 	BlockedVPN    bool              `json:"blocked_vpn"`
 	SubUpdated    int64             `json:"sub_updated"`
@@ -227,17 +226,4 @@ func (p *Prefs) CachedEntries() []SubEntry {
 		}
 	}
 	return out
-}
-
-// Hot status reads should not clone the subscription list, maps and routing rules.
-func (p *Prefs) hasSubs() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.D.Subs) > 0
-}
-
-func (p *Prefs) seenVersion() string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.D.SeenVer
 }

@@ -28,7 +28,7 @@ public class SettingsActivity extends Activity {
     private EditText siteInput;
     private List<String> sites;
     private boolean sitesChanged;
-    private TextView updStatus, updBtn, otherChannel;
+    private TextView updStatus, updBtn;
     private final android.os.Handler updHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable updTicker = new Runnable() {
         @Override public void run() {
@@ -48,13 +48,13 @@ public class SettingsActivity extends Activity {
     /** Extra words the search finds a page by: what is inside it, not only its title. */
     private static final String[] KEYS = {
             "ссылка подписка ключ vless добавить удалить вставить обновить переподключить",
-            "белые списки тип сети бс lte wi-fi вайфай мобильная группа режим выбор",
-            "российские сайты ру рф su напрямую заблокированные обход маршруты dns днс реклама трекеры фильтр блокировка",
+            "белые списки тип сети lte wi-fi вайфай мобильная группа режим выбор",
+            "российские сайты ру рф su напрямую заблокированные обход маршруты",
             "исключения приложения напрямую мимо vpn split",
             "точка доступа хотспот hotspot прокси socks http пароль логин раздать",
             "плашки порядок оформление вид главный",
-            "список серверов обычные бс lte не участвуют заглушка",
-            "версия бета beta обновить установить загрузка apk",
+            "список серверов обычные lte не участвуют заглушка",
+            "версия обновить установить загрузка apk",
             "лог журнал ошибки диагностика скопировать поддержка",
             "уведомление остров живые уведомления live update строка состояния samsung самсунг",
             "замок kill switch блокировать запретить закрыть приложения без vpn бан аккаунт утечка",
@@ -450,12 +450,6 @@ public class SettingsActivity extends Activity {
                     Toast.makeText(SettingsActivity.this, "Обновится при подключении", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                BoxVpnService service = BoxVpnService.instance;
-                if (service != null && service.requestSubscriptionRefresh()) {
-                    Toast.makeText(SettingsActivity.this, "Обновление подписок…", Toast.LENGTH_SHORT).show();
-                    finish();
-                    return;
-                }
                 reconnect();
             }
         });
@@ -493,10 +487,6 @@ public class SettingsActivity extends Activity {
         rt.addView(Ui.divider(c));
         rt.addView(switchRow(c, "Заблокированные в РФ — через VPN", null, prefs.blockedVpn(), new Toggle() {
             @Override public void set(boolean v) { prefs.blockedVpn(v); sitesChanged = true; }
-        }));
-        rt.addView(Ui.divider(c));
-        rt.addView(switchRow(c, "Блокировать рекламу и трекеры", "Локальный DNS-фильтр. Сайты без VPN исключены.", prefs.dnsFilter(), new Toggle() {
-            @Override public void set(boolean v) { prefs.dnsFilter(v); sitesChanged = true; }
         }));
         col.addView(rt, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
     }
@@ -686,30 +676,20 @@ public class SettingsActivity extends Activity {
     private void pageUpdate(Context c, LinearLayout col) {
         LinearLayout updCard = Ui.card(c);
         updStatus = Ui.text(c, "", 13, Ui.MUTED, false);
-        updCard.addView(Ui.text(c, "Dash " + verName(), 16, Ui.FG, true));
         updCard.addView(updStatus);
         updBtn = Ui.button(c, "Проверить обновление", false);
         updBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (Updater.stuck()) { Updater.start(SettingsActivity.this); return; }
-                if (Updater.progress >= 0 || Updater.checking) return;
+                if (Updater.progress >= 0) return;
                 if (!Updater.newVersion.isEmpty()) {
                     Updater.start(SettingsActivity.this);
                 } else {
                     Toast.makeText(SettingsActivity.this, "Проверка обновлений…", Toast.LENGTH_SHORT).show();
-                    Updater.check(SettingsActivity.this, Updater.beta);
+                    Updater.check(SettingsActivity.this, true);
                 }
             }
         });
         updCard.addView(updBtn, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        otherChannel = Ui.button(c, "", false);
-        otherChannel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Updater.check(SettingsActivity.this, !Updater.beta);
-                renderUpdate();
-            }
-        });
-        updCard.addView(otherChannel, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
         col.addView(updCard, Ui.lp(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
     }
 
@@ -764,22 +744,18 @@ public class SettingsActivity extends Activity {
     }
 
     private void renderUpdate() {
-        if (page != P_UPDATE || updStatus == null) return;
+        if (updStatus == null) return;
         int pr = Updater.progress;
-        if (pr == 101) Updater.showConfirm(this);
-        String channel = Updater.beta ? "Бета" : "Стабильная версия";
         if (pr == 101) updStatus.setText("Установка " + Updater.newVersion + "…");
         else if (pr >= 0) updStatus.setText("Загрузка " + Updater.newVersion + " · " + pr + "%");
-        else if (Updater.checking) updStatus.setText("Проверка обновлений…");
         else if (!Updater.error.isEmpty()) updStatus.setText(Updater.error);
-        else if (!Updater.checkError.isEmpty()) updStatus.setText(Updater.checkError);
         else if (!Updater.newVersion.isEmpty()) updStatus.setText("Доступна версия " + Updater.newVersion);
-        else updStatus.setText(Updater.checked ? channel + " · Нет новых версий" : "Обновления проверяются вручную");
-        updBtn.setEnabled((pr < 0 && !Updater.checking) || Updater.stuck());
-        updBtn.setText(pr == 101 ? "Установить" : pr >= 0 ? "Загрузка…" : !Updater.newVersion.isEmpty()
-                ? "Установить " + Updater.newVersion : Updater.beta ? "Проверить бета-версию" : "Проверить стабильную версию");
-        otherChannel.setEnabled(pr < 0 && !Updater.checking);
-        otherChannel.setText(Updater.beta ? "Проверить стабильную версию" : "Проверить бета-версию");
+        else if (Updater.checking) updStatus.setText("Проверка обновлений…");
+        else if (!Updater.checkError.isEmpty()) updStatus.setText(Updater.checkError + ". Версия " + verName());
+        else updStatus.setText("У вас последняя версия " + verName());
+        updBtn.setEnabled(pr < 0 && !Updater.checking);
+        updBtn.setText(pr >= 0 ? "Проверить обновление"
+                : !Updater.newVersion.isEmpty() ? "Установить " + Updater.newVersion : "Проверить обновление");
     }
 
     private String verName() {
@@ -802,7 +778,7 @@ public class SettingsActivity extends Activity {
         List<Server> list = Subs.arrange(Subs.merge(entries, warnings, stubs), prefs);
         for (String st : stubs) warnings.add("заглушка вместо серверов — " + st);
         StringBuilder sb = new StringBuilder();
-        String[] titles = {"Обычные", "БС · LTE (белые списки)", "Не участвуют"};
+        String[] titles = {"Обычные", "LTE (для белых списков)", "Не участвуют"};
         for (int g = 0; g < 3; g++) {
             int n = 0;
             StringBuilder part = new StringBuilder();
@@ -960,7 +936,7 @@ public class SettingsActivity extends Activity {
         modeNet.setBackground(!wl ? Ui.round(this, Ui.SURFACE, 9, Ui.LINE2) : null);
         modeWl.setTextColor(wl ? Ui.FG : Ui.MUTED);
         modeNet.setTextColor(!wl ? Ui.FG : Ui.MUTED);
-        modeHint.setText(wl ? "Белые списки → БС · LTE" : "Мобильная сеть → БС · LTE, Wi-Fi → обычные");
+        modeHint.setText(wl ? "Белые списки → LTE" : "Мобильная сеть → LTE, Wi-Fi → обычные");
     }
 
     private void reconnect() {

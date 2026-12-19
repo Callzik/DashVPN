@@ -93,7 +93,6 @@ func parseJSONSub(root any, warnings *[]string) []*Server {
 	}
 	var out []*Server
 	seen := map[string]bool{}
-	profiles := map[string]int{}
 	for _, c := range configs {
 		cfg := m(c)
 		if cfg == nil {
@@ -138,12 +137,7 @@ func parseJSONSub(root any, warnings *[]string) []*Server {
 			}
 		}
 		if len(fromCfg) > 1 {
-			profiles[remarks]++
 			for i, s := range fromCfg {
-				if strings.TrimSpace(remarks) != "" {
-					s.Profile = s.Name
-					s.ProfileID = fmt.Sprintf("%d:%s", profiles[remarks], remarks)
-				}
 				s.RawName = fmt.Sprintf("%s #%d", s.RawName, i+1)
 				s.Name = cleanName(s.RawName)
 			}

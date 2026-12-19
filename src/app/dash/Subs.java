@@ -106,12 +106,7 @@ public final class Subs {
                 stubs.add(e.name + ": «" + stub + "»");
                 continue;
             }
-            String source = java.util.UUID.nameUUIDFromBytes(e.url.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
             for (Server s : list) {
-                if (!s.profileId.isEmpty()) {
-                    s.profileId = java.util.UUID.nameUUIDFromBytes((source + s.profileId)
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-                }
                 s.sub = e.name;
                 out.add(s);
             }

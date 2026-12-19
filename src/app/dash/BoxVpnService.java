@@ -65,7 +65,6 @@ public class BoxVpnService extends VpnService {
     private volatile boolean stopping;
     private ScheduledExecutorService exec;
     private ScheduledFuture<?> pendingReeval;
-    private boolean pendingRetry;
     private ScheduledFuture<?> periodic;
     private ScheduledFuture<?> statusTask;
 
@@ -87,11 +86,10 @@ public class BoxVpnService extends VpnService {
     private ConnectivityManager.NetworkCallback allCb;
     private volatile Network defaultNet;
     private volatile Network underlying;
-    private volatile boolean validated;
     private String lastIfaceLine = "";
 
     private Prefs prefs;
-    private volatile Clash clash;
+    private Clash clash;
 
     /** Clash API of the running core, null when stopped. */
     Clash clashApi() { return running ? clash : null; }
@@ -162,7 +160,6 @@ public class BoxVpnService extends VpnService {
     }
 
     private void startVpn() {
-        subPending = subQueued = false;
         running = true;
         stopping = false;
         revoked = false;
@@ -204,16 +201,7 @@ public class BoxVpnService extends VpnService {
     /** State writes from background tasks: ignored once the VPN was stopped. */
     private synchronized boolean setVpn(int s) {
         if (!running) return false;
-        if (s == AppState.ON) {
-            recovery.online(android.os.SystemClock.elapsedRealtime());
-            if (pendingRetry && pendingReeval != null) {
-                pendingReeval.cancel(false);
-                pendingReeval = null;
-                pendingRetry = false;
-            }
-        }
         AppState.vpn = s;
-        if (s == AppState.ON && subPending) queueSubCheck();
         return true;
     }
 
@@ -423,37 +411,8 @@ public class BoxVpnService extends VpnService {
     private static final long SUB_REFRESH_MS = 12 * 3600 * 1000L;
     private static final long SUB_CHECK_EVERY_MIN = 30;
     private ScheduledFuture<?> subTask;
-    private boolean subPending;
-    private boolean subQueued;
-
-    /** Keep the existing tunnel up for a manual refresh. */
-    synchronized boolean requestSubscriptionRefresh() {
-        if (!running || AppState.vpn != AppState.ON) return false;
-        queueSubCheck();
-        return true;
-    }
-
-    private synchronized void queueSubCheck() {
-        if (!running || subQueued || exec == null || exec.isShutdown()) return;
-        subQueued = true;
-        exec.execute(new Runnable() {
-            @Override public void run() {
-                try {
-                    if (checkSub()) return;
-                } catch (Exception ignored) {
-                    AppState.log("Не удалось проверить подписки");
-                }
-                finishSubCheck();
-            }
-        });
-    }
     private File rulesDir;
     private String serversSig = "";
-
-    private static boolean hasUsableServer(List<Server> list) {
-        for (Server server : list) if (server.group != Server.EXCLUDED) return true;
-        return false;
-    }
 
     private void boot() throws Exception {
         rulesDir = new File(getFilesDir(), "rules");
@@ -462,58 +421,34 @@ public class BoxVpnService extends VpnService {
         // Subscriptions
         List<String> urls = prefs.subUrls();
         if (urls.isEmpty()) throw new Exception("Добавьте ссылку на подписку");
+        // White lists are checked while the subscription loads: both only wait for the network
         registerNetwork();
         Thread wl = new Thread(new Runnable() {
-            @Override public void run() { probeWl(false); }
+            @Override public void run() { probeWl(); }
         }, "wl-probe");
         wl.start();
         List<Subs.Entry> entries = savedSubs(urls);
-        List<String> warnings = new ArrayList<>();
-        List<String> stubs = new ArrayList<>();
-        List<Server> merged = null;
-        boolean bootstrap = false;
-        if (entries == null && !"wifi".equals(AppState.net)) {
-            // An old copy, a partial subscription set or a pasted key may be
-            // enough to reach the panel. Only consider currently enabled servers.
-            List<Subs.Entry> saved = Subs.cached(prefs);
-            if (!saved.isEmpty()) {
-                wl.join();
-                if (!running) return;
-                if (AppState.wl == AppState.WL_ON) {
-                    merged = Subs.arrange(Subs.merge(saved, warnings, stubs), prefs);
-                    if (hasUsableServer(merged)) {
-                        entries = saved;
-                        bootstrap = true;
-                    } else {
-                        warnings.clear();
-                        stubs.clear();
-                        merged = null;
-                    }
-                }
-            }
-        }
         final boolean fromCache = entries != null;
         if (fromCache) {
-            AppState.log(bootstrap ? "Белые списки — сначала подключение по сохранённым серверам"
-                    : "Используется сохранённая копия подписки");
+            AppState.log("Используется сохранённая копия подписки, обновление в фоне");
         } else {
-            // First installation has no tunnel yet. Try the original link once.
             AppState.phase = urls.size() > 1 ? "Загрузка подписок (" + urls.size() + ")" : "Загрузка подписки";
             AppState.changed();
-            entries = loadSubs(urls, java.util.Collections.singletonList(null), null, probeGeneration);
+            entries = loadSubs(urls);
         }
         if (!running) return;
-        if (merged == null) merged = Subs.arrange(Subs.merge(entries, warnings, stubs), prefs);
+        List<String> warnings = new ArrayList<>();
+        List<String> stubs = new ArrayList<>();
+        List<Server> merged = Subs.arrange(Subs.merge(entries, warnings, stubs), prefs);
         for (String st : stubs) AppState.log("Вместо серверов заглушка — " + st);
-        if (!merged.isEmpty() && !hasUsableServer(merged)) throw new Exception("Все серверы отключены. Включите хотя бы один в списке серверов");
+        int usable = 0;
+        for (Server s : merged) if (s.group != Server.EXCLUDED) usable++;
+        if (!merged.isEmpty() && usable == 0) throw new Exception("Все серверы отключены. Включите хотя бы один в списке серверов");
         if (merged.isEmpty()) {
             if (!stubs.isEmpty()) throw new Exception("Сервис подписки вместо серверов прислал заглушку: " + stubs.get(0));
-            if (wl.isAlive()) wl.join();
-            if (AppState.wl == AppState.WL_ON)
-                throw new Exception("Нет сохранённых серверов. Загрузите подписку по Wi-Fi или добавьте рабочий ключ VPN");
             throw new Exception("Не удалось скачать подписку. Проверьте ссылку и интернет");
         }
-        if (!fromCache) markSubs(entries, urls.size());
+        if (!fromCache) markSubs(entries);
         applyServers(merged, warnings);
         if (!running) return;
 
@@ -530,13 +465,15 @@ public class BoxVpnService extends VpnService {
         for (String u : urls) anyHttp |= Subs.isHttp(u);
         if (anyHttp) {
             subTask = exec.scheduleWithFixedDelay(new Runnable() {
-                @Override public void run() { queueSubCheck(); }
+                @Override public void run() { safeCheckSub(); }
             }, SUB_CHECK_EVERY_MIN, SUB_CHECK_EVERY_MIN, TimeUnit.MINUTES);
-            boolean partial = !fromCache && (entries.size() != urls.size() || Subs.anyStale(entries));
-            if (bootstrap || (partial && AppState.wl == AppState.WL_ON)
-                    || (fromCache && AppState.vpn == AppState.WAITING && AppState.wl != AppState.WL_NONET)) {
+            if (fromCache && AppState.vpn == AppState.WAITING && AppState.wl != AppState.WL_NONET) {
+                // the saved servers do not answer: maybe the subscription changed, download it now
+                AppState.log("Серверы из сохранённой подписки не отвечают — загрузка свежей");
                 prefs.resetSubUpdated();
-                queueSubCheck();
+                exec.execute(new Runnable() {
+                    @Override public void run() { safeCheckSub(); }
+                });
             }
         }
     }
@@ -566,109 +503,77 @@ public class BoxVpnService extends VpnService {
      * Downloads all subscriptions at once. A link that fails (or answers with a stub while a good copy is saved)
      * falls back to its saved copy, so one broken subscription never breaks the others.
      */
-    private List<String> subscriptionRoutes(boolean restricted, Clash c) {
-        if (c == null || AppState.vpn != AppState.ON)
-            return java.util.Collections.singletonList(restricted ? "dash" : null);
-        try {
-            String selected = c.now(ConfigBuilder.SELECTOR);
-            String current = selected;
-            String group = selected;
-            if (ConfigBuilder.GROUP_REGULAR.equals(selected) || ConfigBuilder.GROUP_LTE.equals(selected)) {
-                current = c.now(selected);
-            } else {
-                Server s = byTag.get(selected);
-                if (s == null) throw new java.io.IOException();
-                group = s.group == Server.LTE || (s.both && (prefs.pinned().startsWith("@lte:")
-                        || ConfigBuilder.GROUP_LTE.equals(activeGroup))) ? ConfigBuilder.GROUP_LTE : ConfigBuilder.GROUP_REGULAR;
-            }
-            List<String> members = c.members(group);
-            String pin = prefs.pinned();
-            Server chosen = byTag.get(current);
-            if (chosen != null && chosen.inProfile(pin)) members.retainAll(Speed.profileMembers(servers, pin));
-            return SubRoutes.plan(restricted, current, members, c.delays(), frozenNow());
-        } catch (Exception ignored) {
-            return SubRoutes.plan(restricted, "", null, null, null);
-        }
-    }
-
-    // Workers never modify preferences. Late replies cannot replace a newer subscription.
-    private List<Subs.Entry> loadSubs(List<String> urls, final List<String> routes, final Clash core,
-                                      final int generation) {
-        final ScheduledExecutorService session = exec;
-        List<Subs.Entry> out = new ArrayList<>();
-        Map<String, java.util.concurrent.FutureTask<SubRoutes.Response>> tasks = new HashMap<>();
-        long deadline = android.os.SystemClock.elapsedRealtime() + (core == null ? 30000 : 60000);
+    private List<Subs.Entry> loadSubs(List<String> urls) {
+        final List<Subs.Entry> out = java.util.Collections.synchronizedList(new ArrayList<Subs.Entry>());
+        List<Thread> threads = new ArrayList<>();
         for (final String url : urls) {
-            if (!Subs.isHttp(url) || tasks.containsKey(url)) continue;
-            java.util.concurrent.FutureTask<SubRoutes.Response> task = new java.util.concurrent.FutureTask<>(
-                    new java.util.concurrent.Callable<SubRoutes.Response>() {
-                @Override public SubRoutes.Response call() throws Exception {
-                    return SubRoutes.download(routes, !Subs.isCleartext(url), new SubRoutes.Request() {
-                        @Override public SubRoutes.Response get(String tag) throws Exception {
-                            if (!running || session != exec || (core != null && (generation != probeGeneration || core != clash
-                                    || AppState.vpn != AppState.ON || (tag == null && AppState.wl == AppState.WL_ON))))
-                                throw new InterruptedException();
-                            SubRoutes.Response r = new SubRoutes.Response();
-                            String login = tag == null ? null : tag + ":" + core.secret();
-                            int port = "dash".equals(tag) ? ConfigBuilder.PROBE_PORT : ConfigBuilder.SPEED_PORT;
-                            r.body = fetch(url, r.title, login, port);
-                            List<Server> parsed = SubParser.parse(r.body, new ArrayList<String>());
-                            if (parsed.isEmpty()) throw new java.io.IOException("Нет серверов");
-                            r.stale = stubReason(parsed) != null;
-                            if (!r.stale && tag != null && !"dash".equals(tag))
-                                AppState.log("Подписка загружена через резервный сервер");
-                            return r;
-                        }
-                    });
-                }
-            });
-            tasks.put(url, task);
-            new Thread(task, "sub-fetch").start();
-        }
-        for (String url : urls) {
-            Subs.Entry e = new Subs.Entry();
-            e.url = url;
-            e.name = Subs.label(prefs, url);
             if (!Subs.isHttp(url)) {
-                e.body = url;
+                Subs.Entry e = new Subs.Entry();
+                e.url = url;
+                e.name = Subs.label(prefs, url);
+                e.body = url; // a single key or a pasted list
                 out.add(e);
                 continue;
             }
-            SubRoutes.Response r = null;
-            try {
-                r = tasks.get(url).get(Math.max(0, deadline - android.os.SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS);
-            } catch (Exception ignored) {
-                tasks.get(url).cancel(true);
-            }
-            if (!running || session != exec || (core != null && (core != clash || generation != probeGeneration))
-                    || !prefs.subUrls().contains(url)) continue;
-            String cache = prefs.subCache(url);
-            e.stale = r == null || r.stale;
-            if (r != null && (!e.stale || cache.isEmpty())) {
-                if (r.title[0] != null && !r.title[0].isEmpty()) prefs.subName(url, r.title[0]);
-                prefs.subInfo(url, r.title[1] == null ? "" : r.title[1]);
-                e.name = Subs.label(prefs, url);
-            } else if (!prefs.hasSubInfo(url)) prefs.subInfo(url, "");
-            if (e.stale) {
-                AppState.log("Не удалось обновить подписку" + (cache.isEmpty() ? "" : ", используется сохранённая копия"));
-                if (cache.isEmpty() && r == null) continue;
-                e.body = cache.isEmpty() ? r.body : cache;
-            } else {
-                e.body = r.body;
-                prefs.subCache(url, e.body);
-                AppState.log(e.name + ": подписка загружена");
-            }
-            out.add(e);
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    Subs.Entry e = new Subs.Entry();
+                    e.url = url;
+                    try {
+                        String[] title = new String[2];
+                        String body = fetch(url, title);
+                        if (title[0] != null && !title[0].isEmpty()) prefs.subName(url, title[0]);
+                        prefs.subInfo(url, title[1] == null ? "" : title[1]);
+                        e.name = Subs.label(prefs, url);
+                        boolean stub = stubReason(SubParser.parse(body, new ArrayList<String>())) != null;
+                        String cache = prefs.subCache(url);
+                        if (stub && !cache.isEmpty()) {
+                            AppState.log(e.name + ": вместо серверов заглушка, используется сохранённая копия");
+                            body = cache;
+                        } else if (!stub) {
+                            prefs.subCache(url, body);
+                            AppState.log(e.name + ": подписка загружена");
+                        }
+                        e.body = body;
+                        out.add(e);
+                    } catch (Exception ex) {
+                        if (!prefs.hasSubInfo(url)) prefs.subInfo(url, ""); // tried: do not hold every connect for it
+                        e.name = Subs.label(prefs, url);
+                        String cache = prefs.subCache(url);
+                        AppState.log(e.name + ": не удалось скачать (" + ex.getMessage() + ")"
+                                + (cache.isEmpty() ? "" : ", используется сохранённая копия"));
+                        if (!cache.isEmpty()) {
+                            e.body = cache;
+                            e.stale = true;
+                            out.add(e);
+                        }
+                    }
+                }
+            }, "sub-fetch");
+            threads.add(t);
+            t.start();
         }
-        SubReminder.check(this, prefs);
-        return out;
+        for (Thread t : threads) {
+            try {
+                t.join(30000);
+            } catch (InterruptedException ignored) {
+                break;
+            }
+        }
+        // keep the order the user added them in
+        List<Subs.Entry> sorted = new ArrayList<>();
+        synchronized (out) {
+            for (String u : urls) for (Subs.Entry e : out) if (e.url.equals(u)) { sorted.add(e); break; }
+        }
+        SubReminder.check(this, prefs); // fresh end dates
+        return sorted;
     }
 
     private static final long SUB_RETRY_MS = 30 * 60 * 1000L;
 
     /** Everything downloaded: next refresh in 12 hours. Something came from the saved copy: try again in half an hour. */
-    private void markSubs(List<Subs.Entry> entries, int expected) {
-        if (entries.size() != expected || Subs.anyStale(entries)) prefs.markSubRetry(SUB_REFRESH_MS, SUB_RETRY_MS);
+    private void markSubs(List<Subs.Entry> entries) {
+        if (Subs.anyStale(entries)) prefs.markSubRetry(SUB_REFRESH_MS, SUB_RETRY_MS);
         else prefs.markSubUpdated();
     }
 
@@ -695,10 +600,7 @@ public class BoxVpnService extends VpnService {
         AppState.servers = parsed;
         AppState.pings.clear();
         byTag.clear();
-        for (Server s : servers) {
-            s.fingerprint = Quality.fingerprint(s);
-            byTag.put(s.tag, s);
-        }
+        for (Server s : servers) byTag.put(s.tag, s);
         hasRegular = reg > 0;
         hasLte = lte > 0;
         serversSig = signature(servers);
@@ -717,11 +619,8 @@ public class BoxVpnService extends VpnService {
 
         String secret = randomHex(16);
         clash = new Clash(secret);
-        // A new subscription order can assign the same tag to a different server.
-        resetProbes();
         autoTag = null;
         ConfigBuilder.Options opt = new ConfigBuilder.Options();
-        opt.dnsFilter = prefs.dnsFilter();
         opt.ruDirect = prefs.ruDirect();
         opt.blockedViaVpn = prefs.blockedVpn();
         opt.directSites = prefs.directSites();
@@ -779,7 +678,7 @@ public class BoxVpnService extends VpnService {
             if (!setVpn(AppState.WAITING)) return;
             AppState.phase = AppState.wl == AppState.WL_NONET
                     ? "Нет интернета. Подключение после появления сети"
-                    : "Ни один сервер не отвечает. Повторим подключение автоматически";
+                    : "Ни один сервер не отвечает. Повторная попытка через несколько секунд";
         } else {
             if (!setVpn(AppState.ON)) return;
             AppState.since = System.currentTimeMillis();
@@ -795,20 +694,16 @@ public class BoxVpnService extends VpnService {
         periodic = exec.scheduleWithFixedDelay(new Runnable() {
             @Override public void run() { safeReevaluate("periodic"); }
         }, 120, 120, TimeUnit.SECONDS);
-        if (working == null) retryLater();
+        if (working == null) scheduleReevaluate("retry", 15000);
         statusTask = exec.scheduleWithFixedDelay(new Runnable() {
-            private long lastRefresh;
             @Override public void run() {
                 try {
-                    long now = android.os.SystemClock.elapsedRealtime();
-                    if (!allowBenchmark() && now - lastRefresh < 30000) return;
                     refreshStatus();
-                    lastRefresh = now;
                 } catch (Throwable ignored) {
                 }
             }
         }, 5, 5, TimeUnit.SECONDS);
-        recovery.answered();
+        deadCount = 0;
         watchdog = exec.scheduleWithFixedDelay(new Runnable() {
             @Override public void run() {
                 try {
@@ -823,9 +718,8 @@ public class BoxVpnService extends VpnService {
     /* ---------- watchdog: notice a dead server in seconds, not at the next 3-minute check ---------- */
 
     private ScheduledFuture<?> watchdog;
-    private volatile int pendingWl = WlDecision.UNKNOWN;
-    private final Set<String> failedRegular = ConcurrentHashMap.newKeySet();
-    private final Recovery recovery = new Recovery();
+    private long lastRegularTry;
+    private int deadCount;
 
     private void watch() throws Exception {
         if (!running || clash == null || AppState.vpn != AppState.ON || AppState.switching) return;
@@ -842,27 +736,23 @@ public class BoxVpnService extends VpnService {
         }
         String tag = clash.now(group);
         if (tag.isEmpty()) return;
-        int generation = probeGeneration;
-        int d = checkedDelay(clash, tag, 5000);
-        if (!running || generation != probeGeneration) return;
+        int d = clash.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
         if (d > 0) {
-            recovery.answered();
+            deadCount = 0;
             AppState.ping = d;
             AppState.changed();
             maybeLoadCheck(tag);
-            if (d >= SLOW_MS && recovery.canOptimize(android.os.SystemClock.elapsedRealtime()) && System.currentTimeMillis() - lastFasterCheck > FASTER_CHECK_EVERY_MS) {
+            if (d >= SLOW_MS && System.currentTimeMillis() - lastFasterCheck > FASTER_CHECK_EVERY_MS) {
                 lastFasterCheck = System.currentTimeMillis();
-                Map<String, Integer> delays = clash.testGroup(group, 5000);
-                if (generation == probeGeneration) preferFaster(group, delays);
+                preferFaster(group, clash.testGroup(group, 5000));
             }
             return;
         }
-        int deadCount = recovery.missed(tag);
+        deadCount++;
         Server s = byTag.get(tag);
         AppState.log("Сервер " + (s != null ? s.name : tag) + " не ответил (" + deadCount + ")");
         if (deadCount < 2) return;
-        recordQuality(tag, group, sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
-        recovery.answered();
+        deadCount = 0;
         // let the group re-test everything and move to the best live server
         Map<String, Integer> res = clash.groupCheck(group, 5000);
         String now = clash.now(group);
@@ -888,81 +778,14 @@ public class BoxVpnService extends VpnService {
 
     /* ---------- load check: a server can answer pings and still stall every real download ---------- */
 
-    private static final Quality quality = new Quality();
-
-    private String scope(String group) {
-        Network n = underlying;
-        return n == null ? "" : n.getNetworkHandle() + ":" + group;
-    }
-
-    private String sampleKey(String tag, String group) {
-        Server s = byTag.get(tag);
-        return s == null ? "" : s.key(scope(group));
-    }
-
-    private void recordQuality(String tag, String group, String key, boolean ok, int ping, long now) {
-        if (key.isEmpty() || !key.equals(sampleKey(tag, group))) return;
-        synchronized (quality) {
-            quality.record(key, ok, ping, now);
-            updateHint(tag, group, key, now, ok);
-        }
-    }
-
-    private void updateHint(String tag, String group, String key, long now, boolean loaded) {
-        String bucket = Quality.bucket(AppState.net, group);
-        if (bucket.isEmpty() || !key.equals(sampleKey(tag, group))) return;
-        String old = prefs.startHint(bucket);
-        String next = quality.updateHint(old, byTag.get(tag), key, now, System.currentTimeMillis(), loaded);
-        if (!next.equals(old)) prefs.startHint(bucket, next);
-    }
-
-    private boolean fastStart(String group) {
-        final String scope = scope(group);
-        Server candidate = quality.recent(servers, scope, ConfigBuilder.GROUP_LTE.equals(group),
-                android.os.SystemClock.elapsedRealtime());
-        if (scope.isEmpty() || !prefs.pinned().isEmpty()) return false;
-        if (candidate == null) {
-            String bucket = Quality.bucket(AppState.net, group);
-            candidate = Quality.remembered(servers, prefs.startHint(bucket),
-                    ConfigBuilder.GROUP_LTE.equals(group), System.currentTimeMillis());
-        }
-        if (candidate == null) return false;
-        int generation = probeGeneration;
-        Clash c = clash;
-        try {
-            int delay;
-            try {
-                delay = c.proxyDelay(candidate.tag, ConfigBuilder.TEST_URL, 900, 1200);
-            } catch (Exception unavailable) {
-                delay = -1;
-            }
-            if (!running || c != clash || generation != probeGeneration || !scope.equals(scope(group))
-                    || !prefs.pinned().isEmpty()) return false;
-            if (delay <= 0 || delay > 500) {
-                recordQuality(candidate.tag, group, candidate.key(scope), false, 0, android.os.SystemClock.elapsedRealtime());
-                return false;
-            }
-            c.select(ConfigBuilder.SELECTOR, candidate.tag);
-            autoTag = candidate.tag;
-            activeGroup = group;
-            AppState.group = group;
-            AppState.regularBlocked = false;
-            AppState.alive = 1;
-            AppState.groupSize = countGroup(group);
-            AppState.pings.put(candidate.tag, delay);
-            AppState.log("Быстрый старт: " + candidate.name + " · " + delay + " мс");
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
+    private static final long LOAD_EVERY_MS = 5 * 60 * 1000L;
     /** How long a server that failed the load check is left out of the automatic choice. */
     private static final long FROZEN_MS = 15 * 60 * 1000L;
     private final Map<String, Long> frozen = new ConcurrentHashMap<>();
     private volatile boolean loadBusy;
     private volatile int loadFails;
     private volatile long lastLoad;
-    private volatile String lastLoadTag = "";
+    private String lastLoadTag = "";
 
     /** Servers that failed the load check recently. */
     private Set<String> frozenNow() {
@@ -982,26 +805,17 @@ public class BoxVpnService extends VpnService {
      */
     private void maybeLoadCheck(final String tag) {
         if (loadBusy || speedBusy) return;
-        long now = android.os.SystemClock.elapsedRealtime();
-        final String pin = prefs.pinned();
-        Server current = byTag.get(tag);
-        if (!pin.isEmpty() && (current == null || !current.inProfile(pin))) return;
-        final String group = pin.isEmpty() ? activeGroup :
-                (pin.startsWith("@lte:") ? ConfigBuilder.GROUP_LTE : ConfigBuilder.GROUP_REGULAR);
-        final String key = sampleKey(tag, group);
-        if (tag.equals(lastLoadTag) && loadFails == 0 && now - lastLoad < quality.interval(key, now)) return;
-        final int generation = probeGeneration;
-        final int delay = AppState.ping;
-        if (!tag.equals(lastLoadTag)) loadFails = 0;
+        long now = System.currentTimeMillis();
+        if (tag.equals(lastLoadTag) && loadFails == 0 && now - lastLoad < LOAD_EVERY_MS) return;
         lastLoad = now;
         lastLoadTag = tag;
         loadBusy = true;
         final Clash c = clash;
-        final List<String> profile = pin.isEmpty() ? null : Speed.profileMembers(servers, pin);
+        final String group = activeGroup;
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    loadCheck(c, group, tag, key, generation, delay, pin, profile);
+                    loadCheck(c, group, tag);
                 } catch (Throwable t) {
                     AppState.log("Проверка загрузки: " + t.getMessage());
                 } finally {
@@ -1011,35 +825,24 @@ public class BoxVpnService extends VpnService {
         }, "load-check").start();
     }
 
-    private void loadCheck(final Clash c, final String group, final String tag, String key, final int generation, int delay, String pin, List<String> profile) throws Exception {
-        final String name = nameOf(tag);
-        // urltest can return to a stalled server because it still answers pings.
-        if (!frozenNow().contains(tag)) {
-            boolean loaded = Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret());
-            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag) || !pin.equals(prefs.pinned())) return;
-            recordQuality(tag, group, key, loaded, delay, android.os.SystemClock.elapsedRealtime());
-            if (loaded) {
-                loadFails = 0;
-                return;
-            }
-            AppState.log("Сервер " + name + " отвечает, но обе проверки загрузки не прошли (" + (loadFails + 1) + ")");
-            if (++loadFails < 2) return;
+    private void loadCheck(final Clash c, final String group, final String tag) throws Exception {
+        if (Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret())) {
             loadFails = 0;
-            frozen.put(tag, System.currentTimeMillis() + FROZEN_MS);
+            return;
         }
+        if (!running || c != clash) return;
+        final String name = nameOf(tag);
+        AppState.log("Сервер " + name + " отвечает, но обе проверки загрузки не прошли (" + (loadFails + 1) + ")");
+        if (++loadFails < 2) return;
+        loadFails = 0;
+        frozen.put(tag, System.currentTimeMillis() + FROZEN_MS);
         String pick = null;
-        List<String> members = profile == null ? c.members(group) : profile;
-        Set<String> skip = frozenNow();
-        skip.add(tag);
-        for (String t : Speed.spares(members, c.delays(), skip)) {
-            if (!running || c != clash || generation != probeGeneration || !pin.equals(prefs.pinned())) return;
-            boolean passed = Speed.loads(ConfigBuilder.SPEED_PORT, t, c.secret());
-            if (!running || c != clash || generation != probeGeneration || !tag.equals(lastLoadTag) || !pin.equals(prefs.pinned())) return;
-            if (passed) {
+        for (String t : Speed.spares(c.members(group), c.delays(), frozenNow())) {
+            if (!running || c != clash) return;
+            if (Speed.loads(ConfigBuilder.SPEED_PORT, t, c.secret())) {
                 pick = t;
                 break;
             }
-            recordQuality(t, group, sampleKey(t, group), false, 0, android.os.SystemClock.elapsedRealtime());
             frozen.put(t, System.currentTimeMillis() + FROZEN_MS);
             AppState.log("Сервер " + nameOf(t) + " тоже не пропускает загрузку");
         }
@@ -1047,7 +850,7 @@ public class BoxVpnService extends VpnService {
         exec.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    if (generation == probeGeneration) applyLoadPick(c, group, tag, name, best, pin);
+                    applyLoadPick(c, group, tag, name, best);
                 } catch (Throwable t) {
                     AppState.log("Проверка загрузки: " + t.getMessage());
                 }
@@ -1055,27 +858,18 @@ public class BoxVpnService extends VpnService {
         });
     }
 
-    private void applyLoadPick(Clash c, String group, String tag, String name, String best, String pin) throws Exception {
+    private void applyLoadPick(Clash c, String group, String tag, String name, String best) throws Exception {
         if (!running || c != clash || AppState.vpn != AppState.ON || AppState.switching
-                || !pin.equals(prefs.pinned())) return;
-        String inUse = pinnedTag();
-        if (pin.isEmpty()) {
-            if (!group.equals(activeGroup) || inUse != null) return;
-            inUse = autoTag != null ? autoTag : c.now(group);
-        }
-        if (!tag.equals(inUse) || !tag.equals(lastLoadTag) || !pin.equals(prefs.pinned())) return;
+                || !group.equals(activeGroup) || pinnedTag() != null) return;
+        String inUse = autoTag != null ? autoTag : c.now(group);
+        if (!tag.equals(inUse)) return;
         if (best == null) {
             AppState.banner("Сервер " + name + " почти не пропускает трафик, замены не нашлось", 2);
             return;
         }
         c.select(ConfigBuilder.SELECTOR, best);
-        if (pin.isEmpty()) autoTag = best;
-        recovery.answered();
-        // The spare has just passed the same download check.
-        lastLoadTag = best;
-        lastLoad = android.os.SystemClock.elapsedRealtime();
-        recordQuality(best, group, sampleKey(best, group), true, 0, lastLoad);
-        loadFails = 0;
+        autoTag = best;
+        deadCount = 0;
         try {
             c.closeAll(); // connections stuck on the stalled server: reopen through the new one
         } catch (Exception ignored) {
@@ -1093,7 +887,7 @@ public class BoxVpnService extends VpnService {
 
     private static final int SLOW_MS = 250;
     private static final long FASTER_CHECK_EVERY_MS = 60000;
-    private volatile long lastFasterCheck;
+    private long lastFasterCheck;
 
     /**
      * The group keeps its server until its own check every few minutes, even when a much faster one answers.
@@ -1113,8 +907,7 @@ public class BoxVpnService extends VpnService {
             }
         }
         if (bestTag == null || bestTag.equals(cur)) return;
-        if (autoTag != null || AppState.switching || !recovery.canOptimize(android.os.SystemClock.elapsedRealtime())) return;
-        if (cd != null && !Recovery.faster(cd, best)) return;
+        if (cd != null && (cd - best < 150 || cd * 2 < best * 3)) return;
         Server cs = byTag.get(cur), bs = byTag.get(bestTag);
         AppState.log("Есть сервер быстрее: " + (bs != null ? bs.name : bestTag) + " " + best + " мс, сейчас "
                 + (cs != null ? cs.name : cur) + " " + (cd != null ? cd + " мс" : "без ответа") + " — перепроверка");
@@ -1138,19 +931,7 @@ public class BoxVpnService extends VpnService {
     /** The server the speed check picked; selected directly like a manual pin, but it is still automatic choice. */
     private volatile String autoTag;
     private volatile boolean speedBusy;
-    private volatile long lastSpeed;
-    private volatile int probeGeneration;
-
-    private boolean allowBenchmark() {
-        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-        return pm != null && pm.isInteractive() && !pm.isPowerSaveMode();
-    }
-
-    private boolean metered(Network network) {
-        NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-        return caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-                || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
-    }
+    private long lastSpeed;
     private static final long SPEED_EVERY_MS = 3 * 60 * 1000L;
 
     /** Runs the speed check a few seconds from now, once the first pings have settled. */
@@ -1177,43 +958,27 @@ public class BoxVpnService extends VpnService {
      * watchdog and network changes are not held up.
      */
     private void speedCheck() throws Exception {
-        if (!running || clash == null || AppState.vpn != AppState.ON || AppState.switching || speedBusy || loadBusy
-                || autoTag != null || !allowBenchmark() || !recovery.canOptimize(android.os.SystemClock.elapsedRealtime())
-                || (lastSpeed != 0 && android.os.SystemClock.elapsedRealtime() - lastSpeed < SPEED_EVERY_MS)) return;
-        final Network network = underlying;
-        if (network == null) return;
-        final int generation = probeGeneration;
-        final boolean limited = metered(network);
+        if (!running || clash == null || AppState.vpn != AppState.ON || AppState.switching || speedBusy
+                || autoTag != null || System.currentTimeMillis() - lastSpeed < SPEED_EVERY_MS) return;
         if (pinnedTag() != null) return;
         final Clash c = clash;
         final String group = activeGroup;
         final String cur = c.now(group);
-        Set<String> skip = frozenNow();
-        if (skip.contains(cur)) return;
-        final Speed.Alive alive = new Speed.Alive() {
-            @Override public boolean ok() {
-                return running && c == clash && generation == probeGeneration && network.equals(underlying)
-                        && AppState.vpn == AppState.ON && !AppState.switching && autoTag == null
-                        && recovery.canOptimize(android.os.SystemClock.elapsedRealtime())
-                        && group.equals(activeGroup) && prefs.pinned().isEmpty() && allowBenchmark()
-                        && (limited || !metered(network));
-            }
-        };
-        if (!alive.ok()) return;
-        final List<String> picks = limited ? Speed.meteredPicks(c.members(group), c.delays(), cur, skip)
-                : Speed.picks(c.members(group), c.delays(), cur, skip);
+        final List<String> picks = Speed.picks(c.members(group), c.delays(), cur, frozenNow());
         if (picks.size() < 2) return;
         speedBusy = true;
-        lastSpeed = android.os.SystemClock.elapsedRealtime();
+        lastSpeed = System.currentTimeMillis();
         new Thread(new Runnable() {
             @Override public void run() {
                 final Map<String, Double> speeds = new HashMap<>();
                 try {
                     List<String> fin = picks;
-                    if (!limited && picks.size() > Speed.FINALISTS + 1) {
+                    if (picks.size() > Speed.FINALISTS + 1) {
                         // quick round through up to 20 servers, a few at a time; the leaders go on
-                        Map<String, Double> q = Speed.quick(picks, ConfigBuilder.SPEED_PORT, c.secret(), alive);
-                        if (!alive.ok()) return;
+                        Map<String, Double> q = Speed.quick(picks, ConfigBuilder.SPEED_PORT, c.secret(), new Speed.Alive() {
+                            @Override public boolean ok() { return running && c == clash; }
+                        });
+                        if (!running || c != clash) return;
                         fin = Speed.finalists(q, cur);
                         StringBuilder sb = new StringBuilder();
                         for (String t : fin) {
@@ -1225,15 +990,8 @@ public class BoxVpnService extends VpnService {
                         if (fin.size() < 2) return;
                     }
                     for (String t : fin) {
-                        if (!alive.ok()) return;
-                        double v = Speed.measure(ConfigBuilder.SPEED_PORT, t, c.secret(), limited);
-                        if (!alive.ok()) return;
-                        synchronized (quality) {
-                            String key = sampleKey(t, group);
-                            long measured = android.os.SystemClock.elapsedRealtime();
-                            quality.speed(key, v, measured);
-                            if (v > 0 && v < 1) updateHint(t, group, key, measured, false);
-                        }
+                        if (!running || c != clash) return;
+                        double v = Speed.measure(ConfigBuilder.SPEED_PORT, t, c.secret());
                         speeds.put(t, v);
                         Server s = byTag.get(t);
                         AppState.log("Скорость: " + (s != null ? s.name : t) + " — " + Speed.mbit(v));
@@ -1243,7 +1001,7 @@ public class BoxVpnService extends VpnService {
                     exec.execute(new Runnable() {
                         @Override public void run() {
                             try {
-                                if (alive.ok()) applySpeedPick(c, group, cur, best, speeds.get(best));
+                                applySpeedPick(c, group, cur, best, speeds.get(best));
                             } catch (Throwable t) {
                                 AppState.log("Замер скорости: " + t.getMessage());
                             }
@@ -1262,7 +1020,7 @@ public class BoxVpnService extends VpnService {
                 || !group.equals(activeGroup) || pinnedTag() != null || !cur.equals(c.now(group))) return;
         c.select(ConfigBuilder.SELECTOR, best);
         autoTag = best;
-        recovery.answered();
+        deadCount = 0;
         refreshStatus();
         Server s = byTag.get(best);
         AppState.banner("Выбран более быстрый сервер: " + (s != null ? s.name : best) + " · " + Speed.mbit(mbit), 1);
@@ -1277,22 +1035,19 @@ public class BoxVpnService extends VpnService {
 
     /** The speed check's server stopped answering: back to the group's choice. */
     private void watchAuto(String group, String tag) throws Exception {
-        int generation = probeGeneration;
-        int d = checkedDelay(clash, tag, 5000);
-        if (!running || generation != probeGeneration) return;
+        int d = clash.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
         if (d > 0) {
-            recovery.answered();
+            deadCount = 0;
             AppState.ping = d;
             AppState.changed();
             maybeLoadCheck(tag);
             return;
         }
-        int deadCount = recovery.missed(tag);
+        deadCount++;
         Server s = byTag.get(tag);
         AppState.log("Сервер " + (s != null ? s.name : tag) + " не ответил (" + deadCount + ")");
         if (deadCount < 2) return;
-        recordQuality(tag, group, sampleKey(tag, group), false, 0, android.os.SystemClock.elapsedRealtime());
-        recovery.answered();
+        deadCount = 0;
         clearAuto(group);
         if (clash.groupCheck(group, 5000).isEmpty() && clash.testGroup(group, 4000).isEmpty()) {
             safeReevaluate("dead");
@@ -1307,29 +1062,18 @@ public class BoxVpnService extends VpnService {
     }
 
     private void watchPinned(String tag) throws Exception {
-        int generation = probeGeneration;
-        int d = checkedDelay(clash, tag, 5000);
-        if (!running || generation != probeGeneration) return;
+        int d = clash.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
         if (d > 0) {
-            recovery.answered();
+            deadCount = 0;
             AppState.ping = d;
-            Server selected = byTag.get(tag);
-            if (selected != null && selected.inProfile(prefs.pinned())) maybeLoadCheck(tag);
             AppState.changed();
             return;
         }
         AppState.ping = -1;
         AppState.changed();
-        int deadCount = recovery.missed(tag);
-        if (deadCount < 2) return;
-        String pin = prefs.pinned();
-        Server current = byTag.get(tag);
-        if (Recovery.scanProfile(deadCount) && current != null && current.inProfile(pin) && selectProfile(pin, tag)) {
-            clash.closeAll();
-            refreshStatus();
-            return;
+        if (deadCount < 2 && ++deadCount == 2) {
+            AppState.banner("Выбранный сервер не отвечает", 2);
         }
-        if (deadCount == 2) AppState.banner("Выбранный сервер не отвечает", 2);
     }
 
     /** Selects a server by name; false when there is no such server. */
@@ -1337,47 +1081,12 @@ public class BoxVpnService extends VpnService {
         for (Server s : servers) {
             if (s.group != Server.EXCLUDED && s.name.equals(name)) {
                 clash.select(ConfigBuilder.SELECTOR, s.tag);
-                recovery.answered();
+                deadCount = 0;
                 AppState.log("Сервер выбран вручную: " + s.name);
                 return true;
             }
         }
-        return selectProfile(name, null);
-    }
-
-    // Always stay within the selected profile, even if none of its members answers.
-    private boolean selectProfile(String pin, String failed) throws Exception {
-        final Clash c = clash;
-        final int generation = probeGeneration;
-        List<String> tags = Speed.profileMembers(servers, pin);
-        if (failed != null) {
-            tags.remove(failed);
-            tags.removeAll(frozenNow());
-        }
-        if (tags.isEmpty()) return false;
-        final Map<String, Integer> delays = new ConcurrentHashMap<>();
-        c.testTags(tags, 4000, new Clash.Listener() {
-            @Override public void onResult(String tag, int delay) {
-                delays.put(tag, delay);
-            }
-        });
-        if (!running || clash != c || generation != probeGeneration || !pin.equals(prefs.pinned())) return failed == null;
-        AppState.pings.putAll(delays);
-        long now = android.os.SystemClock.elapsedRealtime();
-        String best = null;
-        for (String tag : tags) {
-            Integer d = delays.get(tag);
-            if (d == null || d <= 0) continue;
-            if (best == null || (failed == null ? d < delays.get(best)
-                    : recovery.prefer(tag, d, best, delays.get(best), now))) best = tag;
-        }
-        if (best == null && failed != null) return false;
-        String tag = best != null ? best : tags.get(0);
-        c.select(ConfigBuilder.SELECTOR, tag);
-        if (failed != null) recovery.leftFailed(failed, android.os.SystemClock.elapsedRealtime());
-        recovery.answered();
-        AppState.log("Выбран сервер профиля: " + nameOf(tag));
-        return true;
+        return false;
     }
 
     /** name = "" returns to automatic choice. Called from the servers screen. */
@@ -1394,14 +1103,12 @@ public class BoxVpnService extends VpnService {
                     if (name.isEmpty()) {
                         AppState.log("Возврат к автовыбору");
                         if (ensureWorkingGroup(desiredGroup(), false) != null) {
-                            if (AppState.vpn == AppState.WAITING && setVpn(AppState.ON))
-                                AppState.since = System.currentTimeMillis();
                             laterSpeedCheck();
                         } else {
                             clash.select(ConfigBuilder.SELECTOR, desiredGroup());
                             if (!setVpn(AppState.WAITING)) return;
-                            AppState.phase = "Ни один сервер не отвечает. Повторим подключение автоматически";
-                            retryLater();
+                            AppState.phase = "Ни один сервер не отвечает. Повторная попытка через несколько секунд";
+                            scheduleReevaluate("retry", 15000);
                         }
                     } else if (!applyPin(name)) {
                         prefs.pinned("");
@@ -1454,7 +1161,7 @@ public class BoxVpnService extends VpnService {
                     } else {
                         clash.select(ConfigBuilder.SELECTOR, next);
                         autoTag = next;
-                        recovery.answered();
+                        deadCount = 0;
                     }
                     try {
                         clash.closeAll(); // open connections move to the new server right away
@@ -1475,20 +1182,18 @@ public class BoxVpnService extends VpnService {
         AppState.pingingCurrent = true;
         AppState.changed();
         final Clash c = clash;
-        final int generation = probeGeneration;
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
                     String tag = pinnedTag();
                     if (tag == null) tag = autoTag;
                     if (tag == null) tag = c.now(activeGroup);
-                    int d = tag.isEmpty() ? -1 : checkedDelay(c, tag, 5000);
-                    if (!running || generation != probeGeneration || clash != c) return;
+                    int d = tag.isEmpty() ? -1 : c.proxyDelay(tag, ConfigBuilder.TEST_URL, 5000);
                     AppState.ping = d > 0 ? d : -1;
                     if (!tag.isEmpty()) AppState.pings.put(tag, d > 0 ? d : -1);
                     AppState.log("Пинг текущего сервера: " + (d > 0 ? d + " мс" : "нет ответа"));
                 } catch (Exception e) {
-                    if (generation == probeGeneration && c == clash) AppState.ping = -1;
+                    AppState.ping = -1;
                 } finally {
                     AppState.pingingCurrent = false;
                     AppState.changed();
@@ -1503,17 +1208,14 @@ public class BoxVpnService extends VpnService {
         AppState.pinging = true;
         AppState.changed();
         final Clash c = clash;
-        final int generation = probeGeneration;
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
                     List<String> tags = new ArrayList<>();
                     for (Server s : servers) if (s.group != Server.EXCLUDED) tags.add(s.tag);
-                    if (generation != probeGeneration || c != clash) return;
                     AppState.pings.clear();
                     c.testTags(tags, 5000, new Clash.Listener() {
                         @Override public void onResult(String tag, int delay) {
-                            if (generation != probeGeneration || c != clash) return;
                             AppState.pings.put(tag, delay);
                             AppState.changed();
                         }
@@ -1528,68 +1230,31 @@ public class BoxVpnService extends VpnService {
 
     /* ---------- subscription auto-update ---------- */
 
-    private synchronized void finishSubCheck() { subQueued = false; }
-
-    /** Returns true while a worker owns the pending refresh. */
-    private boolean checkSub() {
-        if (!running) return false;
-        SubReminder.check(this, prefs);
-        if (System.currentTimeMillis() - prefs.subUpdated() < SUB_REFRESH_MS) return false;
-        final List<String> urls = prefs.subUrls();
-        boolean anyHttp = false;
-        for (String u : urls) anyHttp |= Subs.isHttp(u);
-        if (!anyHttp) return false;
-        final boolean restricted = AppState.wl == AppState.WL_ON;
-        final Clash core = AppState.vpn == AppState.ON ? clash : null;
-        if (AppState.wl == AppState.WL_NONET || (restricted && core == null)) {
-            subPending = true;
-            return false;
+    private void safeCheckSub() {
+        try {
+            checkSub();
+        } catch (Throwable t) {
+            AppState.log("Автообновление подписки: " + t.getMessage());
         }
-        subPending = false;
-        final int generation = probeGeneration;
-        final ScheduledExecutorService owner = exec;
-        final List<String> routes = subscriptionRoutes(restricted, core);
-        if (!running || generation != probeGeneration) {
-            subPending = true;
-            return false;
-        }
-        if (restricted) AppState.log("Белые списки — загрузка подписки через VPN");
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    final List<Subs.Entry> entries = loadSubs(urls, routes, core, generation);
-                    owner.execute(new Runnable() {
-                        @Override public void run() {
-                            try {
-                                if (running && owner == exec && generation == probeGeneration
-                                        && urls.equals(prefs.subUrls())) applySubscription(entries, urls);
-                            } catch (Exception ignored) {
-                                AppState.log("Не удалось применить подписки");
-                            } finally {
-                                if (owner == exec) finishSubCheck();
-                            }
-                        }
-                    });
-                } catch (Exception ignored) {
-                    if (owner == exec) finishSubCheck();
-                }
-            }
-        }, "sub-refresh").start();
-        return true;
     }
 
-    private void applySubscription(List<Subs.Entry> entries, List<String> urls) throws Exception {
-        if (entries.size() != urls.size()) {
-            AppState.log("Обновлены не все подписки, сохраняем текущие серверы");
-            return;
-        }
+    private void checkSub() throws Exception {
+        if (!running) return;
+        SubReminder.check(this, prefs);
+        if (System.currentTimeMillis() - prefs.subUpdated() < SUB_REFRESH_MS) return;
+        List<String> urls = prefs.subUrls();
+        boolean anyHttp = false;
+        for (String u : urls) anyHttp |= Subs.isHttp(u);
+        if (!anyHttp) return;
+        List<Subs.Entry> entries = loadSubs(urls);
+        if (!running) return;
         List<String> warnings = new ArrayList<>();
         List<Server> fresh = Subs.arrange(Subs.merge(entries, warnings, new ArrayList<String>()), prefs);
-        if (!hasUsableServer(fresh)) {
-            AppState.log("Обновление подписки не дало доступных серверов, повтор позже");
+        if (fresh.isEmpty()) {
+            AppState.log("Автообновление: подписки не скачались, повтор позже");
             return;
         }
-        markSubs(entries, urls.size());
+        markSubs(entries);
         if (signature(fresh).equals(serversSig)) {
             AppState.log("Автообновление: подписки не изменились");
             return;
@@ -1669,17 +1334,9 @@ public class BoxVpnService extends VpnService {
 
     /** Tests the group, falls back to the other group. Returns the group in use or null. */
     private String ensureWorkingGroup(String group, boolean initial) throws Exception {
-        int generation = probeGeneration;
-        if (initial && fastStart(group)) return group;
         Map<String, Integer> res = initial ? quickTest(group) : clash.testGroup(group, 5000);
         AppState.log("Пинг (" + groupLabel(group) + "): отвечают " + res.size() + " из " + countGroup(group));
         String use = group;
-        // Limit extra probes to the current member, even for large subscriptions.
-        if (res.isEmpty() && running && generation == probeGeneration) {
-            String tag = clash.now(group);
-            int delay = fallbackDelay(clash, tag, generation);
-            if (delay > 0) res = java.util.Collections.singletonMap(tag, delay);
-        }
         if (res.isEmpty()) {
             String alt = other(group);
             if (alt != null) {
@@ -1695,7 +1352,7 @@ public class BoxVpnService extends VpnService {
                 }
             }
         }
-        if (res.isEmpty() || generation != probeGeneration || !running) return null;
+        if (res.isEmpty()) return null;
         AppState.regularBlocked = ConfigBuilder.GROUP_LTE.equals(use) && ConfigBuilder.GROUP_REGULAR.equals(group);
         if (AppState.regularBlocked) AppState.log("Обычные серверы не отвечают, хотя белых списков нет — используются серверы для БС");
         clash.select(ConfigBuilder.SELECTOR, use);
@@ -1707,12 +1364,11 @@ public class BoxVpnService extends VpnService {
         return use;
     }
 
-    /** Waits at most QUICK_GRACE_MS after the first answer; the full count comes later. */
+    /** Waits only QUICK_GRACE_MS after the first answer; the full count comes later. */
     private Map<String, Integer> quickTest(final String group) throws Exception {
-        final int generation = probeGeneration;
         return clash.testGroup(group, 5000, QUICK_GRACE_MS, new Clash.Done() {
             @Override public void onDone(Map<String, Integer> all) {
-                if (!running || generation != probeGeneration || !group.equals(activeGroup)) return;
+                if (!running || !group.equals(activeGroup)) return;
                 AppState.log("Пинг (" + groupLabel(group) + ") полностью: отвечают " + all.size() + " из " + countGroup(group));
                 AppState.alive = all.size();
                 AppState.changed();
@@ -1721,7 +1377,7 @@ public class BoxVpnService extends VpnService {
                     exec.execute(new Runnable() {
                         @Override public void run() {
                             try {
-                                if (generation == probeGeneration) preferFaster(group, res);
+                                preferFaster(group, res);
                             } catch (Throwable ignored) {
                             }
                         }
@@ -1741,28 +1397,12 @@ public class BoxVpnService extends VpnService {
         return n;
     }
 
-    private synchronized void retryLater() {
-        if (AppState.vpn != AppState.WAITING) return;
-        // Never postpone a network callback that is already queued.
-        if (pendingReeval != null && !pendingReeval.isDone()) return;
-        scheduleReevaluate("retry", recovery.nextDelay(android.os.SystemClock.elapsedRealtime()));
-    }
-
     private synchronized void scheduleReevaluate(final String cause, long delayMs) {
         if (!running || exec == null || exec.isShutdown()) return;
         if (pendingReeval != null) pendingReeval.cancel(false);
         try {
-            final int generation = probeGeneration;
-            pendingRetry = "retry".equals(cause);
             pendingReeval = exec.schedule(new Runnable() {
-                @Override public void run() {
-                    synchronized (BoxVpnService.this) {
-                        if (generation != probeGeneration || !running) return;
-                        pendingReeval = null;
-                        pendingRetry = false;
-                    }
-                    if (!"retry".equals(cause) || AppState.vpn == AppState.WAITING) safeReevaluate(cause);
-                }
+                @Override public void run() { safeReevaluate(cause); }
             }, delayMs, TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
         }
@@ -1775,22 +1415,15 @@ public class BoxVpnService extends VpnService {
             AppState.log("Ошибка проверки: " + t.getMessage());
             AppState.switching = false;
             AppState.changed();
-            if (AppState.vpn == AppState.WAITING) retryLater();
+            if (AppState.vpn == AppState.WAITING) scheduleReevaluate("retry", 15000);
         }
     }
 
     private void reevaluate(String cause) throws Exception {
         if (!running || clash == null) return;
-        int generation = probeGeneration;
-        synchronized (this) {
-            if ("periodic".equals(cause) && AppState.vpn == AppState.WAITING
-                    && pendingReeval != null && !pendingReeval.isDone()) return;
-        }
         int prevWl = AppState.wl;
-        boolean periodicCheck = "periodic".equals(cause) || "confirm".equals(cause);
-        if (!probeWl(periodicCheck && AppState.vpn == AppState.ON)) return;
-        if (!running || generation != probeGeneration) return;
-        if (subPending && (AppState.wl == AppState.WL_OFF || AppState.vpn == AppState.ON)) queueSubCheck();
+        probeWl();
+        if (!running) return;
         if (AppState.wl == AppState.WL_NONET) {
             if (AppState.vpn != AppState.WAITING) {
                 if (!setVpn(AppState.WAITING)) return;
@@ -1798,24 +1431,11 @@ public class BoxVpnService extends VpnService {
                 AppState.log("Сеть пропала — ожидание");
                 AppState.changed();
             }
-            retryLater();
+            scheduleReevaluate("retry", 30000);
             return;
         }
-        String manual = pinnedTag();
-        if (manual != null) {
+        if (pinnedTag() != null) {
             if (AppState.vpn == AppState.WAITING) {
-                int delay = checkedDelay(clash, manual, 3000);
-                if (generation != probeGeneration || !running) return;
-                if (delay <= 0) {
-                    String pin = prefs.pinned();
-                    Server chosen = byTag.get(manual);
-                    if (chosen == null || !chosen.inProfile(pin) || !selectProfile(pin, manual)) {
-                        AppState.phase = "Выбранный сервер не отвечает. Повторная проверка";
-                        AppState.changed();
-                        retryLater();
-                        return;
-                    }
-                }
                 if (!setVpn(AppState.ON)) return;
                 AppState.since = System.currentTimeMillis();
             }
@@ -1825,45 +1445,31 @@ public class BoxVpnService extends VpnService {
         String want = desiredGroup();
         String prevServer = AppState.serverName;
         boolean wasWaiting = AppState.vpn == AppState.WAITING;
-        if (periodicCheck && !wasWaiting && ConfigBuilder.GROUP_LTE.equals(activeGroup)
-                && ConfigBuilder.GROUP_REGULAR.equals(want)) {
-            checkRegularReturn(generation);
-            return;
-        }
         AppState.switching = true;
         AppState.changed();
 
         String used;
+        boolean retryRegular = !AppState.regularBlocked || !"periodic".equals(cause)
+                || System.currentTimeMillis() - lastRegularTry > 10 * 60 * 1000L;
+        if (!want.equals(activeGroup) && !retryRegular && ConfigBuilder.GROUP_LTE.equals(activeGroup)) {
+            want = activeGroup; // keep the white-list server for now
+        }
         if (autoTag != null) {
-            if (periodicCheck && want.equals(activeGroup) && !wasWaiting) {
+            if ("periodic".equals(cause) && want.equals(activeGroup) && !wasWaiting) {
                 AppState.switching = false;
                 refreshStatus(); // the watchdog looks after the speed check's server
                 return;
             }
-            if ("net".equals(cause) && want.equals(activeGroup)) {
-                String current = autoTag;
-                int delay = checkedDelay(clash, current, 2500);
-                if (!running || generation != probeGeneration) {
-                    AppState.switching = false;
-                    return;
-                }
-                if (delay > 0 && current.equals(autoTag)) {
-                    AppState.switching = false;
-                    if (wasWaiting && setVpn(AppState.ON)) AppState.since = System.currentTimeMillis();
-                    refreshStatus();
-                    maybeLoadCheck(current);
-                    return;
-                }
-            }
             clearAuto(activeGroup);
         }
+        if (ConfigBuilder.GROUP_REGULAR.equals(want) && !want.equals(activeGroup)) lastRegularTry = System.currentTimeMillis();
         if (!want.equals(activeGroup) || wasWaiting) {
             used = ensureWorkingGroup(want, false);
         } else {
             // same group: urltest keeps it fresh; test now only after a network change or a failure
             String cur = clash.now(activeGroup);
             int d = cur.isEmpty() ? -1 : clash.lastDelay(cur);
-            if (d > 0 && !"net".equals(cause) && !"dead".equals(cause)) {
+            if (d > 0 && !"net".equals(cause)) {
                 used = activeGroup;
             } else {
                 Map<String, Integer> res = clash.testGroup(activeGroup, 5000);
@@ -1873,12 +1479,11 @@ public class BoxVpnService extends VpnService {
             }
         }
         AppState.switching = false;
-        if (generation != probeGeneration || !running) return;
         if (used == null) {
             if (!setVpn(AppState.WAITING)) return;
-            AppState.phase = "Ни один сервер не отвечает. Повторим подключение автоматически";
+            AppState.phase = "Ни один сервер не отвечает. Повторная попытка через несколько секунд";
             AppState.changed();
-            retryLater();
+            scheduleReevaluate("retry", 15000);
             return;
         }
         if (wasWaiting) {
@@ -1918,7 +1523,6 @@ public class BoxVpnService extends VpnService {
             tag = clash.now(group);
             AppState.pinned = "";
         }
-        recovery.observe(tag, android.os.SystemClock.elapsedRealtime());
         Server s = byTag.get(tag);
         AppState.group = group;
         AppState.serverName = s != null ? s.name : tag;
@@ -1928,81 +1532,7 @@ public class BoxVpnService extends VpnService {
         AppState.changed();
     }
 
-    // Keep serving traffic through LTE while testing a regular outbound in isolation.
-    private void checkRegularReturn(final int generation) {
-        if (loadBusy || speedBusy || !prefs.pinned().isEmpty()
-                || !recovery.canOptimize(android.os.SystemClock.elapsedRealtime())) return;
-        final Clash c = clash;
-        final String group = ConfigBuilder.GROUP_REGULAR;
-        loadBusy = true;
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    Map<String, Integer> delays = c.testGroup(group, 3500);
-                    String tag = WlDecision.candidate(delays, frozenNow(), failedRegular);
-                    if (tag == null || !canReturn(c, generation)) {
-                        loadBusy = false;
-                        return;
-                    }
-                    boolean loaded = Speed.loads(ConfigBuilder.SPEED_PORT, tag, c.secret());
-                    exec.execute(new Runnable() {
-                        @Override public void run() {
-                            try {
-                                if (pinnedTag() != null || !canReturn(c, generation)) return;
-                                long now = android.os.SystemClock.elapsedRealtime();
-                                recordQuality(tag, group, sampleKey(tag, group), loaded, delays.get(tag), now);
-                                if (!loaded) {
-                                    if (!failedRegular.add(tag)) {
-                                        failedRegular.clear();
-                                        failedRegular.add(tag);
-                                    }
-                                    AppState.log("Обычный сервер не прошёл загрузку, остаёмся на БС");
-                                    return;
-                                }
-                                c.select(ConfigBuilder.SELECTOR, tag);
-                                autoTag = tag;
-                                activeGroup = group;
-                                failedRegular.clear();
-                                lastLoadTag = tag;
-                                lastLoad = now;
-                                loadFails = 0;
-                                recovery.answered();
-                                AppState.regularBlocked = false;
-                                AppState.alive = delays.size();
-                                refreshStatus();
-                                AppState.banner("Снова доступны обычные серверы — " + nameOf(tag), 1);
-                            } catch (Exception e) {
-                                AppState.log("Возврат на обычные серверы: " + e.getMessage());
-                            } finally {
-                                loadBusy = false;
-                            }
-                        }
-                    });
-                } catch (Exception e) {
-                    loadBusy = false;
-                    if (running) AppState.log("Проверка обычных серверов: " + e.getMessage());
-                }
-            }
-        }, "regular-return").start();
-    }
-
-    private boolean canReturn(Clash c, int generation) {
-        return running && clash == c && generation == probeGeneration && AppState.vpn == AppState.ON
-                && pendingWl == WlDecision.UNKNOWN && recovery.canOptimize(android.os.SystemClock.elapsedRealtime())
-                && !AppState.switching && ConfigBuilder.GROUP_LTE.equals(activeGroup)
-                && ConfigBuilder.GROUP_REGULAR.equals(desiredGroup()) && prefs.pinned().isEmpty();
-    }
-
-    private boolean probeWl(boolean ongoing) {
-        int generation = probeGeneration;
-        Network physical = underlying;
-        if (physical == null) {
-            AppState.wl = AppState.WL_NONET;
-            AppState.wlSkipped = AppState.wlChecking = false;
-            AppState.wlDetail = "Нет сети";
-            AppState.changed();
-            return true;
-        }
+    private void probeWl() {
         if ("wifi".equals(AppState.net)) {
             // operators' white lists exist only on mobile networks: no probing on Wi-Fi
             boolean was = AppState.wlSkipped;
@@ -2012,30 +1542,17 @@ public class BoxVpnService extends VpnService {
             AppState.wlDetail = "На Wi-Fi не проверяются";
             if (!was) AppState.log("Wi-Fi: белые списки не проверяются");
             AppState.changed();
-            return true;
+            return;
         }
         AppState.wlSkipped = false;
         AppState.wlChecking = true;
         AppState.changed();
-        WlProbe.Result r = WlProbe.run(physical);
-        if (!running || generation != probeGeneration || !physical.equals(underlying)) return false;
-        int next = ongoing ? WlDecision.ongoing(AppState.wl, r.state, r.foreignOk()) : r.state;
-        if (ongoing && WlDecision.confirm(AppState.wl, next, pendingWl)) {
-            pendingWl = next;
-            AppState.wlChecking = false;
-            AppState.wlDetail = "Повторная проверка через 12 секунд";
-            AppState.log("Изменение доступности сайтов — повторная проверка через 12 секунд");
-            AppState.changed();
-            scheduleReevaluate("confirm", 12000);
-            return false;
-        }
-        pendingWl = WlDecision.UNKNOWN;
-        AppState.wl = next;
+        WlProbe.Result r = WlProbe.run(underlying);
+        AppState.wl = r.state;
         AppState.wlDetail = r.detail();
         AppState.wlChecking = false;
-        AppState.log(next == r.state ? r.logLine() : "БС: ответил только один зарубежный сайт, сохраняем режим");
+        AppState.log(r.logLine());
         AppState.changed();
-        return true;
     }
 
     /* ---------- core process ---------- */
@@ -2425,10 +1942,6 @@ public class BoxVpnService extends VpnService {
         allCb = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network network) { onNetworkChanged(); }
             @Override public void onLost(Network network) { onNetworkChanged(); }
-            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities nc) {
-                if (network.equals(underlying) && validated != nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
-                    onNetworkChanged();
-            }
         };
         try {
             cm.registerDefaultNetworkCallback(defaultCb);
@@ -2456,35 +1969,18 @@ public class BoxVpnService extends VpnService {
         allCb = null;
     }
 
-    private synchronized void resetProbes() {
-        probeGeneration++;
-        pendingWl = WlDecision.UNKNOWN;
-        failedRegular.clear();
-        recovery.reset();
-        AppState.pings.clear();
-        AppState.wlChecking = false;
-        lastFasterCheck = 0;
-        if (pendingReeval != null) pendingReeval.cancel(false);
-        pendingReeval = null;
-        pendingRetry = false;
-        frozen.clear();
-        loadFails = 0;
-        lastLoad = 0;
-        lastLoadTag = "";
-    }
-
-    private synchronized void onNetworkChanged() {
-        boolean wasValidated = validated;
+    private void onNetworkChanged() {
         if (!running) return;
         String before = AppState.net;
         Network beforeNet = underlying;
         computeUnderlying();
         pushIface();
-        boolean changed = (!wasValidated && validated && AppState.vpn == AppState.WAITING)
-                || !AppState.net.equals(before) || (underlying == null) != (beforeNet == null)
+        boolean changed = !AppState.net.equals(before) || (underlying == null) != (beforeNet == null)
                 || (underlying != null && !underlying.equals(beforeNet));
         if (changed) {
-            resetProbes();
+            frozen.clear(); // another network may not stall the same servers
+            loadFails = 0;
+            lastLoad = 0;
             AppState.log("Сеть: " + netName());
             AppState.changed();
             if (AppState.vpn == AppState.ON || AppState.vpn == AppState.WAITING) scheduleReevaluate("net", 1500);
@@ -2512,12 +2008,10 @@ public class BoxVpnService extends VpnService {
             if (pick == null) pick = cell;
         }
         underlying = pick;
-        validated = false;
         String net = "none";
         if (pick != null) {
             NetworkCapabilities nc = cm.getNetworkCapabilities(pick);
             if (nc != null) {
-                validated = nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
                 if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) net = "wifi";
                 else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) net = "cell";
                 else net = "other";
@@ -2536,40 +2030,6 @@ public class BoxVpnService extends VpnService {
     }
 
     /* ---------- diagnostics ---------- */
-
-    private int checkedDelay(Clash c, String tag, int timeout) throws Exception {
-        int generation = probeGeneration;
-        int delay;
-        try {
-            delay = c.proxyDelay(tag, ConfigBuilder.TEST_URL, timeout);
-        } catch (java.net.SocketTimeoutException timeoutError) {
-            delay = -1;
-        }
-        return delay > 0 ? delay : fallbackDelay(c, tag, generation);
-    }
-
-    private int fallbackDelay(final Clash c, final String tag, int generation) throws Exception {
-        if (tag.isEmpty() || !running || c != clash || generation != probeGeneration) return -1;
-        if (!c.alive()) {
-            if (running && generation == probeGeneration && c == clash)
-                AppState.log("Диагностика VPN. Локальное ядро не отвечает");
-            return -1;
-        }
-        Diagnosis.Link link = underlying == null ? Diagnosis.Link.OFFLINE
-                : validated ? Diagnosis.Link.ONLINE : Diagnosis.Link.UNKNOWN;
-        Diagnosis result = Diagnosis.investigate(new Diagnosis.Probe() {
-            @Override public int delay(String url) throws Exception {
-                try {
-                    return c.proxyDelay(tag, url, 1800, 2300);
-                } catch (java.net.SocketTimeoutException timeoutError) {
-                    return -1;
-                }
-            }
-        }, link);
-        if (!running || c != clash || generation != probeGeneration) return -1;
-        AppState.log("Диагностика VPN. " + result.message);
-        return result.delay;
-    }
 
     private String directCheck(String url) {
         try {
@@ -2626,27 +2086,11 @@ public class BoxVpnService extends VpnService {
         marker.setLastModified(stamp);
     }
 
-    private String fetch(String url, String[] title, String vpnLogin, int port) throws Exception {
-        Map<String, String> headers = new HashMap<>();
-        headers.put("User-Agent", "v2rayNG/1.10.19");
-        headers.put("Accept", "*/*");
-        headers.put("x-hwid", hwid());
-        headers.put("x-device-os", "Android");
-        headers.put("x-ver-os", Build.VERSION.RELEASE);
-        headers.put("x-device-model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
-        headers.put("x-app-version", "Dash/1.7");
-        if (vpnLogin != null) {
-            try (Fetch f = Fetch.subscription(url, port, vpnLogin, headers, prefs.allowHttpSubs())) {
-                String body = f.subscriptionBody();
-                title[0] = profileTitle(f.responseHeader("profile-title"));
-                title[1] = f.responseHeader("subscription-userinfo");
-                return body;
-            }
-        }
+    private String fetch(String url, String[] title) throws Exception {
         URL target = new URL(url);
         for (int redirects = 0; redirects <= 5; redirects++) {
             String protocol = target.getProtocol();
-            if (!"https".equals(protocol) && !("http".equals(protocol) && Subs.isCleartext(url) && prefs.allowHttpSubs())) {
+            if (!"https".equals(protocol) && !("http".equals(protocol) && prefs.allowHttpSubs())) {
                 throw new java.io.IOException("Для подписки нужен HTTPS. HTTP можно разрешить в настройках подписок");
             }
             HttpURLConnection c = (HttpURLConnection) target.openConnection();
@@ -2654,8 +2098,14 @@ public class BoxVpnService extends VpnService {
             try {
                 c.setConnectTimeout(10000);
                 c.setReadTimeout(15000);
-                for (Map.Entry<String, String> header : headers.entrySet())
-                    c.setRequestProperty(header.getKey(), header.getValue());
+                c.setRequestProperty("User-Agent", "v2rayNG/1.10.19");
+                c.setRequestProperty("Accept", "*/*");
+                // Device identification expected by panels with a device limit (Remnawave, Marzban forks, etc.)
+                c.setRequestProperty("x-hwid", hwid());
+                c.setRequestProperty("x-device-os", "Android");
+                c.setRequestProperty("x-ver-os", Build.VERSION.RELEASE);
+                c.setRequestProperty("x-device-model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
+                c.setRequestProperty("x-app-version", "Dash/1.7");
                 int code = c.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String location = c.getHeaderField("Location");
@@ -2663,12 +2113,9 @@ public class BoxVpnService extends VpnService {
                     target = new URL(target, location);
                     continue;
                 }
-                if (code >= 400 && code < 500) throw new Fetch.ClientError(code);
                 if (code != 200) throw new Exception("HTTP " + code);
-                String body;
-                try (InputStream in = c.getInputStream()) {
-                    body = Fetch.readSubscription(in);
-                }
+                String body = Clash.read(c.getInputStream());
+                if (body.trim().isEmpty()) throw new Exception("пустой ответ");
                 title[0] = profileTitle(c.getHeaderField("profile-title"));
                 if (title.length > 1) title[1] = c.getHeaderField("subscription-userinfo");
                 return body;
@@ -2735,48 +2182,35 @@ public class BoxVpnService extends VpnService {
     /* ---------- notification: server, time and speed; on Android 16 also a Live Update (Samsung Now Bar) ---------- */
 
     private ScheduledExecutorService ticker;
-    private volatile long tickDown = -1, downRate, upRate;
+    private long tickDown = -1, tickUp, tickAt, downRate, upRate;
     private String lastNotif = "";
 
-    /** Sample notification speed only while the screen is active. */
+    /** Speed in the notification, every 2 seconds while connected. */
     private void startTicker() {
         tickDown = -1;
         downRate = upRate = 0;
         lastNotif = "";
         liveLogged = false;
         ticker = Executors.newSingleThreadScheduledExecutor();
-        final android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
         ticker.scheduleWithFixedDelay(new Runnable() {
-            private long tickUp, tickAt;
-            private Clash previous;
-
             @Override public void run() {
-                Clash c = clash;
-                if (!running || c == null || AppState.vpn != AppState.ON || (pm != null && !pm.isInteractive())) {
-                    previous = null;
-                    tickDown = -1;
-                    return;
-                }
-                long now = android.os.SystemClock.elapsedRealtime();
-                if (pm != null && pm.isPowerSaveMode() && previous == c && now - tickAt < 10000) return;
                 try {
+                    Clash c = clash;
+                    if (!running || c == null || AppState.vpn != AppState.ON) {
+                        tickDown = -1;
+                        return;
+                    }
                     long[] t = c.totals();
-                    if (!running || c != clash || AppState.vpn != AppState.ON) return;
-                    now = android.os.SystemClock.elapsedRealtime();
-                    if (previous == c && tickDown >= 0 && t[0] >= tickDown && t[1] >= tickUp && now > tickAt) {
+                    long now = System.currentTimeMillis();
+                    if (tickDown >= 0 && t[0] >= tickDown && now > tickAt) {
                         downRate = (t[0] - tickDown) * 1000 / (now - tickAt);
                         upRate = (t[1] - tickUp) * 1000 / (now - tickAt);
-                    } else {
-                        downRate = upRate = 0;
                     }
-                    previous = c;
                     tickDown = t[0];
                     tickUp = t[1];
                     tickAt = now;
                     updateNotification();
-                } catch (Exception ignored) {
-                    previous = null;
-                    tickDown = -1;
+                } catch (Throwable ignored) {
                 }
             }
         }, 2, 2, TimeUnit.SECONDS);

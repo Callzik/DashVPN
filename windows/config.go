@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -20,7 +19,6 @@ var TestURL = "https://www.gstatic.com/generate_204"
 var testMixedPort = 0
 
 type BuildOptions struct {
-	DNSFilter  bool
 	RuDirect   bool
 	BlockedVPN bool
 	RuleDir    string
@@ -97,10 +95,6 @@ func BuildSingBox(servers []*Server, opt BuildOptions) (string, error) {
 	// the user's own list wins over every other rule; resolved locally so the site gets its nearest address
 	if len(myDomains) > 0 {
 		dnsRules = append(dnsRules, obj{"domain_suffix": myDomains, "server": "dns-direct"})
-	}
-	if opt.DNSFilter {
-		ruleSets = append(ruleSets, rs("ads", "ads.srs"))
-		dnsRules = append(dnsRules, obj{"rule_set": arr("ads"), "action": "predefined", "rcode": "NXDOMAIN"})
 	}
 	dnsRules = append(dnsRules, obj{"rule_set": arr("ru-inside"), "server": "dns-direct"})
 	if opt.BlockedVPN {
@@ -217,11 +211,7 @@ func MergeSubs(entries []SubEntry, warnings, stubs *[]string) []*Server {
 			*stubs = append(*stubs, e.Name+": «"+stub+"»")
 			continue
 		}
-		source := sha256.Sum256([]byte(e.URL))
 		for _, s := range list {
-			if s.ProfileID != "" {
-				s.ProfileID = fmt.Sprintf("%x", sha256.Sum256(append(source[:], s.ProfileID...)))
-			}
 			s.Sub = e.Name
 			out = append(out, s)
 		}

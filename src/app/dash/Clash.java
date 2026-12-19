@@ -14,8 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import android.util.JsonReader;
-import java.io.InputStreamReader;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -32,41 +31,19 @@ public final class Clash {
 
     /** Bytes {down, up} the core has moved since it started, without the speed and load checks' own downloads. */
     long[] totals() throws Exception {
-        HttpURLConnection c = open("GET", "/connections", 3000);
-        try {
-            // The snapshot includes every active connection. Skip their metadata
-            // in the stream instead of materializing a String and a JSON tree.
-            try (JsonReader in = new JsonReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
-                long down = -1, up = -1;
-                in.beginObject();
-                while (in.hasNext()) {
-                    String name = in.nextName();
-                    if ("downloadTotal".equals(name)) down = in.nextLong();
-                    else if ("uploadTotal".equals(name)) up = in.nextLong();
-                    else in.skipValue();
-                }
-                in.endObject();
-                if (down < 0 || up < 0) throw new java.io.IOException("Нет счётчиков трафика");
-                return new long[]{Math.max(0, down - (Speed.spent() - spentAt)), up};
-            }
-        } finally {
-            c.disconnect();
-        }
-    }
-
-    private HttpURLConnection open(String method, String path, int readTimeout) throws Exception {
-        URL u = new URL("http://127.0.0.1:" + ConfigBuilder.CLASH_PORT + path);
-        HttpURLConnection c = (HttpURLConnection) u.openConnection();
-        c.setConnectTimeout(Math.min(3000, readTimeout));
-        c.setReadTimeout(readTimeout);
-        c.setRequestMethod(method);
-        c.setRequestProperty("Authorization", "Bearer " + secret);
-        return c;
+        JSONObject o = new JSONObject(call("GET", "/connections", null, 3000));
+        long down = Math.max(0, o.optLong("downloadTotal", 0) - (Speed.spent() - spentAt));
+        return new long[]{down, o.optLong("uploadTotal", 0)};
     }
 
     private String call(String method, String path, String body, int readTimeout) throws Exception {
-        HttpURLConnection c = open(method, path, readTimeout);
+        URL u = new URL("http://127.0.0.1:" + ConfigBuilder.CLASH_PORT + path);
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
         try {
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(readTimeout);
+            c.setRequestMethod(method);
+            c.setRequestProperty("Authorization", "Bearer " + secret);
             if (body != null) {
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
@@ -147,13 +124,9 @@ public final class Clash {
 
     /** Delay of one outbound (e.g. "direct") to the given URL, -1 on failure. */
     public int proxyDelay(String tag, String url, int timeoutMs) throws Exception {
-        return proxyDelay(tag, url, timeoutMs, timeoutMs + 4000);
-    }
-
-    int proxyDelay(String tag, String url, int timeoutMs, int readTimeout) throws Exception {
         String path = "/proxies/" + enc(tag) + "/delay?url=" + enc(url) + "&timeout=" + timeoutMs;
         try {
-            return new JSONObject(call("GET", path, null, readTimeout)).optInt("delay", -1);
+            return new JSONObject(call("GET", path, null, timeoutMs + 4000)).optInt("delay", -1);
         } catch (Exception e) {
             if (e.getMessage() != null && e.getMessage().startsWith("HTTP 5")) return -1;
             throw e;
@@ -173,7 +146,7 @@ public final class Clash {
     public interface Done { void onDone(Map<String, Integer> all); }
 
     /**
-     * With a positive graceMs, allow at most that long after the first successful probe.
+     * graceMs > 0: returns graceMs after the first answer instead of waiting for silent members to time out.
      * The rest keep testing (their results still reach the core) and done, if given, gets the full result.
      */
     public Map<String, Integer> testGroup(String group, final int timeoutMs, long graceMs, final Done done) throws Exception {
@@ -182,19 +155,22 @@ public final class Clash {
         if (all == null || all.length() == 0) return m;
         int n = all.length(), threads = Math.min(n, 64);
         final long limit = (long) (timeoutMs + 8000) * ((n + threads - 1) / threads);
-        final StartupProbes probes = new StartupProbes(n);
+        final CountDownLatch left = new CountDownLatch(n);
+        final CountDownLatch first = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         for (int i = 0; i < n; i++) {
             final String tag = all.getString(i);
             pool.execute(new Runnable() {
                 @Override public void run() {
-                    int d = -1;
                     try {
-                        d = proxyDelay(tag, ConfigBuilder.TEST_URL, timeoutMs);
-                        if (d > 0) m.put(tag, d);
+                        int d = proxyDelay(tag, ConfigBuilder.TEST_URL, timeoutMs);
+                        if (d > 0) {
+                            m.put(tag, d);
+                            first.countDown();
+                        }
                     } catch (Exception ignored) {
                     } finally {
-                        probes.finished(d);
+                        left.countDown();
                     }
                 }
             });
@@ -204,7 +180,7 @@ public final class Clash {
             new Thread(new Runnable() {
                 @Override public void run() {
                     try {
-                        probes.awaitAll(limit);
+                        left.await(limit, TimeUnit.MILLISECONDS);
                     } catch (InterruptedException ignored) {
                     }
                     done.onDone(new HashMap<>(m));
@@ -212,7 +188,11 @@ public final class Clash {
             }, "ping-rest").start();
         }
         try {
-            probes.awaitStart(limit, graceMs);
+            if (graceMs > 0) {
+                if (first.await(limit, TimeUnit.MILLISECONDS)) left.await(graceMs, TimeUnit.MILLISECONDS);
+            } else {
+                left.await(limit, TimeUnit.MILLISECONDS);
+            }
         } catch (InterruptedException ignored) {
         }
         return new HashMap<>(m);

@@ -13,16 +13,6 @@ public final class Prefs {
         p = c.getSharedPreferences("main", Context.MODE_PRIVATE);
     }
 
-    String startHint(String bucket) {
-        return bucket.isEmpty() ? "" : p.getString(bucket, "");
-    }
-
-    void startHint(String bucket, String value) {
-        if (bucket.isEmpty()) return;
-        if (value.isEmpty()) p.edit().remove(bucket).apply();
-        else p.edit().putString(bucket, value).apply();
-    }
-
     /* ---------- subscriptions (several links) ---------- */
 
     public boolean allowHttpSubs() { return p.getBoolean("allow_http_subs", false); }
@@ -115,9 +105,6 @@ public final class Prefs {
     public boolean ruDirect() { return p.getBoolean("ru_direct", true); }
     public void ruDirect(boolean v) { p.edit().putBoolean("ru_direct", v).apply(); }
 
-    public boolean dnsFilter() { return p.getBoolean("dns_filter", false); }
-    public void dnsFilter(boolean v) { p.edit().putBoolean("dns_filter", v).apply(); }
-
     public boolean blockedVpn() { return p.getBoolean("blocked_vpn", true); }
     public void blockedVpn(boolean v) { p.edit().putBoolean("blocked_vpn", v).apply(); }
 
@@ -192,11 +179,12 @@ public final class Prefs {
         }
         return out;
     }
-    public void serverSelection(java.util.Map<String, String> m, java.util.Set<String> off, String pin) {
+    public void serverRole(String name, String role) {
+        java.util.Map<String, String> m = serverRoles();
+        if (role.isEmpty()) m.remove(name); else m.put(name, role);
         java.util.Set<String> set = new java.util.HashSet<>();
         for (java.util.Map.Entry<String, String> e : m.entrySet()) set.add(e.getKey() + "\t" + e.getValue());
-        p.edit().putStringSet("server_roles", set).putStringSet("off_servers", new java.util.HashSet<>(off))
-                .putString("pinned", pin).apply();
+        p.edit().putStringSet("server_roles", set).apply();
     }
 
     /** Name of the server chosen by hand, empty = automatic. */

@@ -19,13 +19,11 @@ const (
 
 // Server is one server from a subscription, already converted to a sing-box outbound.
 type Server struct {
-	fingerprint        string
-	RawName            string
-	Profile, ProfileID string
-	Name               string
-	Tag                string
-	Group              int
-	OrigGroup          int
+	RawName   string
+	Name      string
+	Tag       string
+	Group     int
+	OrigGroup int
 	// Both: the user put this server into the LTE group too; Group is then GroupRegular
 	Both          bool
 	Off           bool
@@ -36,12 +34,6 @@ type Server struct {
 	// Xray outbound for transports sing-box lacks (xhttp); Outbound is then a socks hop to the bundled Xray.
 	Xray     map[string]any
 	XrayDeps []map[string]any
-}
-
-func (s *Server) inProfile(pin string) bool {
-	return s.ProfileID != "" && s.Group != GroupExcluded &&
-		((s.Group == GroupRegular && pin == "@profile:"+s.ProfileID) ||
-			((s.Group == GroupLTE || s.Both) && pin == "@lte:"+s.ProfileID))
 }
 
 func (s *Server) GroupLabel() string {
@@ -123,15 +115,13 @@ func parseRaw(text string, warnings *[]string) []*Server {
 	return out
 }
 
-var reBS = regexp.MustCompile(`(^|[^\p{L}])бс([^\p{L}]|$)`)
-
 func classify(s *Server) {
 	n := strings.ToLower(s.RawName)
 	switch {
 	case strings.Contains(n, "авто") || strings.Contains(n, "auto"):
 		s.Group = GroupExcluded
 		s.ExcludeReason = "Автовыбор провайдера, дублирует встроенный"
-	case reBS.MatchString(n) || strings.Contains(n, "lte") || strings.Contains(n, "белые списки") || strings.Contains(n, "белый список") || strings.Contains(n, "белый интернет") || strings.Contains(n, "whitelist") || strings.Contains(n, "white internet"):
+	case strings.Contains(n, "lte") || strings.Contains(n, "белые списки") || strings.Contains(n, "белый список") || strings.Contains(n, "белый интернет") || strings.Contains(n, "whitelist") || strings.Contains(n, "white internet"):
 		s.Group = GroupLTE
 	case strings.Contains(s.RawName, "🇷🇺") || strings.Contains(n, "россия") || strings.Contains(n, "russia"):
 		s.Group = GroupExcluded

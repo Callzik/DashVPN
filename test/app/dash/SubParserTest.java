@@ -27,20 +27,6 @@ public final class SubParserTest {
 
     @SuppressWarnings("unchecked")
     public static void main(String[] args) throws Exception {
-        String member = "{\"type\":\"trojan\",\"server\":\"one.example\",\"server_port\":443,\"password\":\"test\"}";
-        String pair = member + "," + member.replace("one.example", "two.example");
-        String profile = "{\"remarks\":\"Finland\",\"outbounds\":[" + pair + "]}";
-        List<Server> group = SubParser.parse(profile, new ArrayList<String>());
-        if (group.size() != 2 || !group.get(0).profile.equals("Finland") || !group.get(0).name.equals("Finland #1"))
-            throw new AssertionError("JSON profile should preserve individual names");
-        String pin = group.get(0).profilePin(false);
-        if (!group.get(1).inProfile(pin) || group.get(1).inProfile(group.get(0).profilePin(true)))
-            throw new AssertionError("profile selection must respect role");
-        group.get(1).group = Server.EXCLUDED;
-        if (group.get(1).inProfile(pin)) throw new AssertionError("disabled member");
-        if (!SubParser.parse("[" + pair + "]", new ArrayList<String>()).get(0).profileId.isEmpty())
-            throw new AssertionError("unrelated outbounds must not be grouped");
-
         String data = new String(Files.readAllBytes(Paths.get(args[0])), StandardCharsets.UTF_8);
         List<Object> cases = (List<Object>) Json.parse(data);
         for (Object co : cases) {

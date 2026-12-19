@@ -60,10 +60,7 @@ func (a *API) handler() http.Handler {
 	}
 	api("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		var news []string
-		if r.URL.Query().Get("traffic") == "1" {
-			a.core.requestTraffic()
-		}
-		if seen := a.prefs.seenVersion(); seen != Version {
+		if seen := a.prefs.Get().SeenVer; seen != Version {
 			news = whatsNew(seen)
 		}
 		writeJSON(w, map[string]any{"s": a.core.View(), "update": a.upd.View(), "news": news})
@@ -75,11 +72,7 @@ func (a *API) handler() http.Handler {
 		writeJSON(w, true)
 	})
 	api("/api/update/install", func(w http.ResponseWriter, r *http.Request) { a.upd.Install(); writeJSON(w, true) })
-	api("/api/update/check", func(w http.ResponseWriter, r *http.Request) {
-		beta, _ := body(r)["beta"].(bool)
-		a.upd.Check(beta)
-		writeJSON(w, a.upd.View())
-	})
+	api("/api/update/check", func(w http.ResponseWriter, r *http.Request) { a.upd.Check(); writeJSON(w, a.upd.View()) })
 	api("/api/apps", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"bypass": a.prefs.Get().BypassApps, "running": runningApps()})
 	})
@@ -158,30 +151,7 @@ func (a *API) handler() http.Handler {
 		}
 		writeJSON(w, true)
 	})
-	api("/api/server-edit", func(w http.ResponseWriter, r *http.Request) {
-		var edit serverEdit
-		list := a.core.Servers()
-		if json.NewDecoder(r.Body).Decode(&edit) != nil || !edit.valid(list) {
-			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]string{"error": "Список серверов изменился. Откройте меню заново"})
-			return
-		}
-		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { edit.apply(d, list) })) {
-			return
-		}
-		writeJSON(w, true)
-	})
-	api("/api/apply", func(w http.ResponseWriter, r *http.Request) {
-		for _, s := range a.core.Servers() {
-			if !s.Off {
-				a.core.Restart()
-				writeJSON(w, true)
-				return
-			}
-		}
-		a.core.Disconnect("Все серверы отключены")
-		writeJSON(w, false)
-	})
+	api("/api/apply", func(w http.ResponseWriter, r *http.Request) { a.core.Restart(); writeJSON(w, true) })
 	api("/api/ping-all", func(w http.ResponseWriter, r *http.Request) { a.core.PingAll(); writeJSON(w, true) })
 	api("/api/ping-current", func(w http.ResponseWriter, r *http.Request) { a.core.PingCurrent(); writeJSON(w, true) })
 	api("/api/subs", func(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +160,7 @@ func (a *API) handler() http.Handler {
 		for _, u := range d.Subs {
 			list = append(list, map[string]any{"url": u, "name": a.prefs.SubLabel(u), "ring": Ring(d.Infos[u], time.Now())})
 		}
-		writeJSON(w, map[string]any{"subs": list, "updated": d.SubUpdated, "allowHttpSubs": d.AllowHTTPSubs, "dnsFilter": d.DNSFilter, "ruDirect": d.RuDirect, "blockedVpn": d.BlockedVPN, "autoStart": d.AutoStart,
+		writeJSON(w, map[string]any{"subs": list, "updated": d.SubUpdated, "allowHttpSubs": d.AllowHTTPSubs, "ruDirect": d.RuDirect, "blockedVpn": d.BlockedVPN, "autoStart": d.AutoStart,
 			"autorun": AutostartEnabled(), "summary": a.core.View().Summary})
 	})
 	api("/api/subs/add", func(w http.ResponseWriter, r *http.Request) {
@@ -227,9 +197,6 @@ func (a *API) handler() http.Handler {
 	api("/api/settings", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
 		if saveFailed(w, a.prefs.Update(func(d *PrefsData) {
-			if v, ok := b["dnsFilter"].(bool); ok {
-				d.DNSFilter = v
-			}
 			if v, ok := b["ruDirect"].(bool); ok {
 				d.RuDirect = v
 			}
@@ -269,7 +236,7 @@ func (a *API) handler() http.Handler {
 		if saveFailed(w, a.prefs.Update(func(d *PrefsData) { d.SubUpdated = 0 })) {
 			return
 		}
-		a.core.refreshSubscriptions()
+		a.core.Restart()
 		writeJSON(w, true)
 	})
 	api("/api/log", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"text": a.log.Text()}) })

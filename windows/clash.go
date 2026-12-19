@@ -20,7 +20,7 @@ type Clash struct {
 }
 
 func NewClash(port int, secret string) *Clash {
-	return &Clash{base: "http://127.0.0.1:" + strconv.Itoa(port), secret: secret, testAt: testBytes(),
+	return &Clash{base: "http://127.0.0.1:" + strconv.Itoa(port), secret: secret, testAt: testBytes.Load(),
 		hc: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}}
 }
 
@@ -114,16 +114,8 @@ func (c *Clash) LastDelay(tag string) int {
 
 // Delay measures one outbound now, -1 on failure.
 func (c *Clash) Delay(tag string, timeoutMs int) int {
-	return c.delay(tag, timeoutMs, time.Duration(timeoutMs+4000)*time.Millisecond)
-}
-
-func (c *Clash) delay(tag string, timeoutMs int, deadline time.Duration) int {
-	return c.delayURL(tag, TestURL, timeoutMs, deadline)
-}
-
-func (c *Clash) delayURL(tag, target string, timeoutMs int, deadline time.Duration) int {
-	path := "/proxies/" + esc(tag) + "/delay?url=" + url.QueryEscape(target) + "&timeout=" + strconv.Itoa(timeoutMs)
-	b, err := c.call("GET", path, nil, deadline)
+	path := "/proxies/" + esc(tag) + "/delay?url=" + url.QueryEscape(TestURL) + "&timeout=" + strconv.Itoa(timeoutMs)
+	b, err := c.call("GET", path, nil, time.Duration(timeoutMs+4000)*time.Millisecond)
 	if err != nil {
 		return -1
 	}
@@ -168,7 +160,7 @@ func (c *Clash) TestGroup(group string, timeoutMs int) map[string]int {
 	return res
 }
 
-// TestGroupQuick waits up to grace after the first answer instead of waiting for silent members to time out.
+// TestGroupQuick returns grace after the first answer instead of waiting for silent members to time out.
 // The rest keep testing (their results still reach the core) and done, if not nil, gets the full result.
 func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration, done func(map[string]int)) map[string]int {
 	res := map[string]int{}
@@ -182,7 +174,7 @@ func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration,
 		}
 		return out
 	}
-	first, all := make(chan int, 1), make(chan struct{})
+	first, all := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	go func() {
 		c.TestTags(c.Members(group), timeoutMs, func(tag string, d int) {
@@ -190,7 +182,7 @@ func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration,
 				mu.Lock()
 				res[tag] = d
 				mu.Unlock()
-				once.Do(func() { first <- d })
+				once.Do(func() { close(first) })
 			}
 		})
 		close(all)
@@ -200,10 +192,7 @@ func (c *Clash) TestGroupQuick(group string, timeoutMs int, grace time.Duration,
 	}()
 	select {
 	case <-all:
-	case delay := <-first:
-		if delay <= 250 {
-			grace = min(grace, 350*time.Millisecond)
-		}
+	case <-first:
 		select {
 		case <-all:
 		case <-time.After(grace):
@@ -244,7 +233,7 @@ func (c *Clash) Totals() (down, up int64, ok bool) {
 	if json.Unmarshal(b, &r) != nil {
 		return 0, 0, false
 	}
-	return max(0, r.Down-(testBytes()-c.testAt)), r.Up, true
+	return max(0, r.Down-(testBytes.Load()-c.testAt)), r.Up, true
 }
 
 func (c *Clash) CloseAll() { _, _ = c.call("DELETE", "/connections", nil, 4*time.Second) }

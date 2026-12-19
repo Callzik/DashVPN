@@ -6,7 +6,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.View;
-import android.view.MotionEvent;
 import android.view.animation.LinearInterpolator;
 
 /** "Orbit" connect button: round button inside an orbit ring with a comet flying around it. */
@@ -120,20 +119,6 @@ public class PowerButton extends View {
     private static int alpha(int color, float a) {
         int al = Math.max(0, Math.min(255, Math.round(a * 255)));
         return (color & 0x00FFFFFF) | (al << 24);
-    }
-
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        float dx = event.getX() - getWidth() / 2f, dy = event.getY() - getHeight() / 2f;
-        float radius = 0.62f * (Math.min(getWidth(), getHeight()) / 2f - Ui.dp(getContext(), 18));
-        if (dx * dx + dy * dy > radius * radius) {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) return false;
-            MotionEvent cancel = MotionEvent.obtain(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.onTouchEvent(cancel);
-            cancel.recycle();
-            return true;
-        }
-        return super.onTouchEvent(event);
     }
 
     @Override protected void onDraw(Canvas c) {

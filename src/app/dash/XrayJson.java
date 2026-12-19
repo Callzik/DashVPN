@@ -25,7 +25,6 @@ final class XrayJson {
 
         List<Server> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        Map<String, Integer> profiles = new HashMap<>();
         for (Object c : configs) {
             Map<String, Object> cfg = map(c);
             if (cfg == null) continue;
@@ -55,14 +54,8 @@ final class XrayJson {
                 if (s != null) fromCfg.add(s);
             }
             if (fromCfg.size() > 1) {
-                int occurrence = profiles.getOrDefault(remarks, 0) + 1;
-                profiles.put(remarks, occurrence);
                 for (int i = 0; i < fromCfg.size(); i++) {
                     Server s = fromCfg.get(i);
-                    if (!remarks.trim().isEmpty()) {
-                        s.profile = s.name;
-                        s.profileId = occurrence + ":" + remarks;
-                    }
                     s.rawName = s.rawName + " #" + (i + 1);
                     s.name = SubParser.cleanName(s.rawName);
                 }
